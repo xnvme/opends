@@ -70,6 +70,7 @@ env_int(const char *name, int def, int lo, int hi, int *out)
 int
 opends_aisio_config_read(struct aisio_config *cfg)
 {
+	const char *mount;
 	int n;
 
 	if (env_int(ENV_HOMI_ID, DEFAULT_HOMI_ID, 0, INT_MAX, &n) < 0) {
@@ -77,8 +78,8 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	}
 	cfg->homi_id = (uint32_t)n;
 
-	if (env_int(ENV_IO_THREADS, DEFAULT_IO_THREADS, 1, MAX_IO_THREADS, &n) <
-	    0) {
+	/* 0: not set, opends_aisio_config_devices() picks */
+	if (env_int(ENV_IO_THREADS, 0, 1, MAX_IO_THREADS, &n) < 0) {
 		return -EINVAL;
 	}
 	cfg->n_io_threads = n;
@@ -116,22 +117,11 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	const char *raw = getenv(ENV_RAW_BLOCK);
 	cfg->raw_block_enabled = raw && raw[0] && raw[0] != '0';
 
-	/* Raw block mode runs without a filesystem; a file then fails at its
-	 * registration. */
-	const char *mount = getenv(ENV_MOUNT);
-	if (!mount || !mount[0]) {
-		if (!cfg->raw_block_enabled) {
-			fprintf(stderr, "aisio: %s is not set\n", ENV_MOUNT);
-			return -EINVAL;
-		}
-		mount = "";
-	}
-	if (strlen(mount) >= sizeof(cfg->mount)) {
-		fprintf(stderr, "aisio: %s is longer than %zu\n", ENV_MOUNT,
-		        sizeof(cfg->mount) - 1);
+	mount = getenv(ENV_MOUNT);
+	if ((!mount || !mount[0]) && !cfg->raw_block_enabled) {
+		fprintf(stderr, "aisio: %s is not set\n", ENV_MOUNT);
 		return -EINVAL;
 	}
-	strcpy(cfg->mount, mount);
 
 	if (env_int(ENV_HOST_HEAP_MB, DEFAULT_HOST_HEAP_MB, 1, MAX_HEAP_MB,
 	            &n) < 0) {
@@ -152,9 +142,8 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	}
 	cfg->write_buf_nbytes = (size_t)n << 20;
 
-	if (env_int(ENV_WRITE_BUFS,
-	            DEFAULT_WRITE_BUFS_PER_THREAD * cfg->n_io_threads, 1,
-	            MAX_WRITE_BUFS, &n) < 0) {
+	/* 0: not set, opends_aisio_config_devices() picks */
+	if (env_int(ENV_WRITE_BUFS, 0, 1, MAX_WRITE_BUFS, &n) < 0) {
 		return -EINVAL;
 	}
 	cfg->write_bufs = n;
@@ -191,6 +180,88 @@ opends_aisio_config_read(struct aisio_config *cfg)
 		        ENV_ASSUME_ALIGNED_ONLY);
 		return -EINVAL;
 	}
+
+	return 0;
+}
+
+int
+opends_aisio_config_devices(struct aisio_config *cfg, int n_devices)
+{
+	/* One worker per device at least, since a device with no worker cannot
+	 * be read. The threads are the total, not a per-device count. */
+	if (!cfg->n_io_threads) {
+		cfg->n_io_threads = DEFAULT_IO_THREADS < n_devices
+		                            ? n_devices
+		                            : DEFAULT_IO_THREADS;
+	}
+	if (cfg->n_io_threads < n_devices) {
+		fprintf(stderr,
+		        "aisio: %s=%d leaves some of the %d devices without a "
+		        "worker\n",
+		        ENV_IO_THREADS, cfg->n_io_threads, n_devices);
+		return -EINVAL;
+	}
+	if (!cfg->write_bufs) {
+		cfg->write_bufs =
+		        DEFAULT_WRITE_BUFS_PER_THREAD * cfg->n_io_threads;
+	}
+
+	return 0;
+}
+
+int
+opends_aisio_config_device_threads(const struct aisio_config *cfg, int di,
+                                   int n_devices)
+{
+	int base = cfg->n_io_threads / n_devices;
+
+	return base + (di < cfg->n_io_threads % n_devices ? 1 : 0);
+}
+
+/* OPENDS_HOMI_MNT has the mountpoints as a comma-separated list, paired
+ * with the runtime's device order. No default. Raw block mode runs without
+ * a filesystem on a device whose entry is empty, or on all of them when the
+ * variable is not set; a file on such a device fails at its registration. */
+int
+opends_aisio_config_mount(const struct aisio_config *cfg, int di, int n_devices,
+                          char *out, size_t out_len)
+{
+	const char *spec = getenv(ENV_MOUNT);
+	const char *p;
+	const char *end;
+	size_t len;
+	int n;
+
+	if (!spec || !spec[0]) {
+		out[0] = '\0';
+		return 0;
+	}
+
+	n = 1;
+	for (p = spec; *p; p++) {
+		if (*p == ',') {
+			n++;
+		}
+	}
+	if (n != n_devices) {
+		fprintf(stderr, "aisio: %s has %d mounts for %d devices\n",
+		        ENV_MOUNT, n, n_devices);
+		return -EINVAL;
+	}
+
+	p = spec;
+	for (int i = 0; i < di; i++) {
+		p = strchr(p, ',') + 1;
+	}
+	end = strchr(p, ',');
+	len = end ? (size_t)(end - p) : strlen(p);
+	if (len >= out_len || (len == 0 && !cfg->raw_block_enabled)) {
+		fprintf(stderr, "aisio: %s entry %d is empty or too long\n",
+		        ENV_MOUNT, di);
+		return -EINVAL;
+	}
+	memcpy(out, p, len);
+	out[len] = '\0';
 
 	return 0;
 }
