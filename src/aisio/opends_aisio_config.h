@@ -16,9 +16,7 @@
 struct aisio_config {
 	/* multi-process group the HOMI server is primary of */
 	uint32_t homi_id;
-	/* mountpoint of the filesystem on the group's device, or empty */
-	char mount[AISIO_CONFIG_MOUNT_MAXLEN];
-	int n_io_threads;
+	int n_io_threads; /* process total, split over the devices */
 	uint32_t queue_depth;
 	uint32_t idle_spin_us;
 	bool busy_spin;
@@ -32,7 +30,22 @@ struct aisio_config {
 	int write_bufs;          /* most buffers the driver pins */
 };
 
-/* Returns 0, or -EINVAL after a message on stderr. */
+/* What does not depend on the devices of the group. Returns 0, or -EINVAL
+ * after a message on stderr. */
 int opends_aisio_config_read(struct aisio_config *cfg);
+
+/* What follows the number of devices: the I/O threads and the write buffers
+ * the environment did not set. Returns 0, or -EINVAL after a message. */
+int opends_aisio_config_devices(struct aisio_config *cfg, int n_devices);
+
+/* The I/O threads of device di: an even split, the first devices taking what
+ * is left over. */
+int opends_aisio_config_device_threads(const struct aisio_config *cfg, int di,
+                                       int n_devices);
+
+/* The mountpoint of device di, empty when it has none. Returns 0, or -EINVAL
+ * after a message. */
+int opends_aisio_config_mount(const struct aisio_config *cfg, int di,
+                              int n_devices, char *out, size_t out_len);
 
 #endif /* OPENDS_AISIO_CONFIG_H_ */
