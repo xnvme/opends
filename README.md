@@ -165,6 +165,20 @@ export OPENDS_HOMI_MNT=$MNT
 build/sync_read_example $MNT/<file>
 ```
 
+With several drives, pass every drive to `xnvme homi serve`, and start one
+`xnvme qublk serve` and mount one file system for each drive. Each drive has
+a variable for its mount, numbered in the order
+`xnvme homi status --homi-id 1` prints the drives:
+
+```sh
+export OPENDS_HOMI_MNT=$MNT      # the first drive
+export OPENDS_HOMI_MNT_1=$MNT1   # the second drive
+```
+
+OpenDS does not check that a mount is given to its own drive. With a mount
+given to another drive, reads return wrong data and writes by DMA destroy
+data. See `OPENDS_HOMI_MNT` below.
+
 Stop the two in reverse order, and give the drive back to the kernel:
 
 ```sh
@@ -197,33 +211,51 @@ do, stop on such a drive.
   `nvme` driver in the read data path). Based on
   [AiSIO](https://github.com/xnvme/aisio). A homi server (an xNVMe tool) is
   the primary of an xNVMe multi-process group and holds the userspace NVMe
-  controller up. The driver joins that group as a secondary and allocates its
-  own I/O queues. File extents come from xal, which maps a registered file
-  under a lease, on the file system mounted from the qublk-exported block
-  device. Reads are P2P DMA, and so are writes inside the file's written
-  extents; see Reads, writes and the lease below. A handle can also be the
-  drive itself (raw block mode, below), with reads and writes as P2P DMA at
-  namespace offsets. Requires xNVMe, xal, and the CUDA toolkit.
+  controllers up. The driver joins that group as a secondary and allocates its
+  own I/O queues. The driver takes its device set from the group's runtime.
+  Every device the server holds gets its own queues and I/O threads. File
+  extents come from xal, which maps a registered file under a lease, on the
+  file system mounted from the qublk-exported block device. A file is bound
+  to the device of the mount that holds the file. Reads are P2P DMA, and so
+  are writes inside the file's written extents. See Reads, writes and the
+  lease below. A handle can also be a drive itself (raw block mode, below),
+  with reads and writes as P2P DMA at namespace offsets. Requires xNVMe, xal,
+  and the CUDA toolkit.
 
 ## OpenDS AiSIO configuration
 
 The AiSIO backend reads its configuration from environment variables at
 `opends_driver_open`. Values that are out of range, or not a number, fail
-the open.
+the open. The devices are not configured here. The driver takes them from
+the multi-process runtime the homi server created, so the homi command line
+is the only place that lists them. A group of more than 15 devices fails the
+open.
 
-- `OPENDS_HOMI_MNT`: Mountpoint of the filesystem on the device the homi
-  group holds. The driver maps a registered file there, under a lease on the
-  registered descriptor, and reads no index. No default; the open fails
-  without it, except in raw block mode, where the registration of a file
-  fails instead.
-- `OPENDS_AISIO_IO_THREADS`: Number of internal IO worker threads. Default 1.
-  Driver open creates one NVMe queue per worker.
+- `OPENDS_HOMI_MNT`, `OPENDS_HOMI_MNT_<n>`: Mountpoint of the filesystem on a
+  device the homi group holds. `OPENDS_HOMI_MNT` is for the first device, and
+  `OPENDS_HOMI_MNT_1`, `OPENDS_HOMI_MNT_2` and so on are for the others, in
+  the runtime's device order, which `xnvme homi status` prints. The driver
+  maps a registered file there, under a lease on the registered descriptor,
+  and reads no index. A file is bound to the device of the mount that holds
+  the file. There is no default, and the open fails when a device has no
+  mount, except in raw block mode, where the registration of a file fails
+  instead. A variable numbered one past the last device fails the open.
+  OpenDS does not check that a mount is on the device of its variable. With a
+  mount given to another device, or with a mount of a partition, a read
+  returns blocks of another file system and a write by DMA overwrites them.
+- `OPENDS_AISIO_IO_THREADS`: Total number of internal IO worker threads.
+  Default 1, or the device count when that is larger. Driver open creates one
+  NVMe queue per worker and splits the workers evenly over the devices, the
+  first devices taking what is left over, so a worker serves one device. The
+  workers are numbered device by device. The open fails when the workers are
+  fewer than the devices, since a device with no worker cannot be read.
 - `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 256. Above
   depth 1, a read of several commands that does not start where the last
-  read ended waits until the reads before it are off the drive, so such
-  reads go one at a time whatever the depth and the number of workers. A
-  read issued after one that waits goes after it, whatever its size, and a
-  stream read that waits keeps its stream waiting. At depth 1 no read waits.
+  read on its drive ended waits until the reads before it are off that
+  drive, so such reads go one at a time on a drive, whatever the depth and
+  the number of workers. A read issued after one that waits on the same
+  drive goes after it, whatever its size, and a stream read that waits keeps
+  its stream waiting. At depth 1 no read waits.
 - `OPENDS_AISIO_READ_ADMISSION`: `0` turns that waiting off, so every read
   goes to the drive as soon as its worker reaches it. Default `1`. The
   waiting helps a drive that slows down when reads at different places
@@ -243,9 +275,8 @@ the open.
   `OPENDS_INVALID_VALUE`, and the stream path stops enqueueing the bounce
   kernel.
 - `OPENDS_AISIO_HOMI_ID`: xNVMe multi-process group to join. Default 1, which
-  the test tasks also pass to homi, so both sides agree. The driver asks the
-  homi server of this group for its device, and the group must hold exactly
-  one.
+  the test tasks also pass to homi, so both sides agree. The driver takes
+  every device the group holds.
 - `OPENDS_AISIO_HOST_HEAP_MB`: Host DMA heap for this process, holding its own
   queue rings and PRP lists. Default 256. The heap comes out of the hugepages
   every process in the group shares, so xNVMe's 1 GiB default is too large.
@@ -273,8 +304,8 @@ A read that starts after that stays pending until the other process has
 closed the file, and then maps the file again. After 5 seconds it fails
 with `OPENDS_FS_SETUP_ERROR`.
 
-- The file must be on the file system at `OPENDS_HOMI_MNT`. A file of another
-  one fails the registration with `OPENDS_DEVICE_NOT_FOUND`.
+- The file must be on the file system at the mount of one of the devices. A
+  file of another one fails the registration with `OPENDS_DEVICE_NOT_FOUND`.
 - The process must own the file or hold `CAP_LEASE`. Without either the
   registration fails with `OPENDS_PERMISSION_DENIED`.
 - A file is registered once. A second descriptor of it fails with
@@ -349,15 +380,15 @@ range when it has landed.
 
 ### Raw block mode
 
-With `OPENDS_AISIO_RAW_BLOCK=1`, `opends_handle_register` accepts a character
-device that answers for the controller, such as the one homi serves
+With `OPENDS_AISIO_RAW_BLOCK=1`, `opends_handle_register` accepts the
+character device that homi serves for a controller of the group
 (`/dev/xnvme/<bdf>`), opened without `O_DIRECT`. On such a handle
 `file_offset` is the byte offset on the namespace: `file_offset / lba_size` is
 the LBA, with no filesystem or extent lookup in the path. All I/O families
 work: sync, async, stream and batch.
 
 In this mode `opends_driver_open` does not need `OPENDS_HOMI_MNT`: the driver
-opens xal on the mount when the first regular file is registered. A failure
+opens xal on the mounts when the first regular file is registered. A failure
 there is final until the driver is closed and opened again.
 
 A raw handle needs no extents, so the stack for raw block mode is
@@ -375,9 +406,12 @@ and lays it out itself. `test_raw_block_aisio` runs that way in the test suite.
 - I/O that breaks these rules fails with `OPENDS_INVALID_VALUE`, I/O against
   the access mode of the fd with `OPENDS_INVALID_FILE_OPEN_FLAG`. A refused
   write writes nothing.
-- Only a character device that answers for the controller this driver opened
-  is accepted, told by its serial number. homi serves one when xNVMe is built
-  with CUSE, the `cuse` module is loaded and `--no-cuse` is not given.
+- Only the character device that homi serves for a controller this driver
+  opened, `/dev/xnvme/<bdf>`, is accepted, and the handle is bound to that
+  controller. homi serves the device when xNVMe is built with CUSE, the
+  `cuse` module is loaded and `--no-cuse` is not given. The driver tells
+  the device by its device number, so the process must be able to see
+  `/dev/xnvme/<bdf>`. Any other character device is refused.
 - The process must own the drive: do not run qublk or mount a file system on
   a drive used in raw block mode. Raw writes bypass them, and they would not
   see the change.

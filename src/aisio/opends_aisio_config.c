@@ -70,6 +70,7 @@ env_int(const char *name, int def, int lo, int hi, int *out)
 int
 opends_aisio_config_read(struct aisio_config *cfg)
 {
+	const char *mount;
 	int n;
 
 	if (env_int(ENV_HOMI_ID, DEFAULT_HOMI_ID, 0, INT_MAX, &n) < 0) {
@@ -77,8 +78,8 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	}
 	cfg->homi_id = (uint32_t)n;
 
-	if (env_int(ENV_IO_THREADS, DEFAULT_IO_THREADS, 1, MAX_IO_THREADS, &n) <
-	    0) {
+	/* 0 means not set, and opends_aisio_config_devices() picks */
+	if (env_int(ENV_IO_THREADS, 0, 1, MAX_IO_THREADS, &n) < 0) {
 		return -EINVAL;
 	}
 	cfg->n_io_threads = n;
@@ -116,22 +117,11 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	const char *raw = getenv(ENV_RAW_BLOCK);
 	cfg->raw_block_enabled = raw && raw[0] && raw[0] != '0';
 
-	/* Raw block mode runs without a filesystem; a file then fails at its
-	 * registration. */
-	const char *mount = getenv(ENV_MOUNT);
-	if (!mount || !mount[0]) {
-		if (!cfg->raw_block_enabled) {
-			fprintf(stderr, "aisio: %s is not set\n", ENV_MOUNT);
-			return -EINVAL;
-		}
-		mount = "";
-	}
-	if (strlen(mount) >= sizeof(cfg->mount)) {
-		fprintf(stderr, "aisio: %s is longer than %zu\n", ENV_MOUNT,
-		        sizeof(cfg->mount) - 1);
+	mount = getenv(ENV_MOUNT);
+	if ((!mount || !mount[0]) && !cfg->raw_block_enabled) {
+		fprintf(stderr, "aisio: %s is not set\n", ENV_MOUNT);
 		return -EINVAL;
 	}
-	strcpy(cfg->mount, mount);
 
 	if (env_int(ENV_HOST_HEAP_MB, DEFAULT_HOST_HEAP_MB, 1, MAX_HEAP_MB,
 	            &n) < 0) {
@@ -152,9 +142,8 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	}
 	cfg->write_buf_nbytes = (size_t)n << 20;
 
-	if (env_int(ENV_WRITE_BUFS,
-	            DEFAULT_WRITE_BUFS_PER_THREAD * cfg->n_io_threads, 1,
-	            MAX_WRITE_BUFS, &n) < 0) {
+	/* 0 means not set, and opends_aisio_config_devices() picks */
+	if (env_int(ENV_WRITE_BUFS, 0, 1, MAX_WRITE_BUFS, &n) < 0) {
 		return -EINVAL;
 	}
 	cfg->write_bufs = n;
@@ -191,6 +180,92 @@ opends_aisio_config_read(struct aisio_config *cfg)
 		        ENV_ASSUME_ALIGNED_ONLY);
 		return -EINVAL;
 	}
+
+	return 0;
+}
+
+int
+opends_aisio_config_devices(struct aisio_config *cfg, int n_devices)
+{
+	/* One worker per device at least, since a device with no worker cannot
+	 * be read. The threads are the total, not a per-device count. */
+	if (n_devices > MAX_IO_THREADS) {
+		fprintf(stderr,
+		        "aisio: %d devices need more I/O threads than the %d "
+		        "the driver starts at most\n",
+		        n_devices, MAX_IO_THREADS);
+		return -EINVAL;
+	}
+	if (!cfg->n_io_threads) {
+		cfg->n_io_threads = DEFAULT_IO_THREADS < n_devices
+		                            ? n_devices
+		                            : DEFAULT_IO_THREADS;
+	}
+	if (cfg->n_io_threads < n_devices) {
+		fprintf(stderr,
+		        "aisio: %s=%d leaves some of the %d devices without a "
+		        "worker\n",
+		        ENV_IO_THREADS, cfg->n_io_threads, n_devices);
+		return -EINVAL;
+	}
+	if (!cfg->write_bufs) {
+		cfg->write_bufs =
+		        DEFAULT_WRITE_BUFS_PER_THREAD * cfg->n_io_threads;
+	}
+
+	return 0;
+}
+
+int
+opends_aisio_config_device_threads(const struct aisio_config *cfg, int di,
+                                   int n_devices)
+{
+	int base = cfg->n_io_threads / n_devices;
+
+	return base + (di < cfg->n_io_threads % n_devices ? 1 : 0);
+}
+
+/* The mountpoint of a device is in a variable of its own: OPENDS_HOMI_MNT for
+ * the first device and OPENDS_HOMI_MNT_<di> for the others, in the runtime's
+ * device order. No default. Raw block mode runs without a filesystem on a
+ * device whose variable is not set. A file on such a device fails at
+ * registration. */
+int
+opends_aisio_config_mount(const struct aisio_config *cfg, int di, int n_devices,
+                          char *out, size_t out_len)
+{
+	char name[sizeof(ENV_MOUNT) + 16];
+	const char *mount;
+
+	/* a mount for a device the group does not have is a wrong number */
+	snprintf(name, sizeof(name), ENV_MOUNT "_%d", n_devices);
+	mount = getenv(name);
+	if (mount && mount[0]) {
+		fprintf(stderr,
+		        "aisio: %s is set, but the group has %d devices\n",
+		        name, n_devices);
+		return -EINVAL;
+	}
+
+	if (di == 0) {
+		snprintf(name, sizeof(name), ENV_MOUNT);
+	} else {
+		snprintf(name, sizeof(name), ENV_MOUNT "_%d", di);
+	}
+	mount = getenv(name);
+	if (!mount || !mount[0]) {
+		if (!cfg->raw_block_enabled) {
+			fprintf(stderr, "aisio: %s is not set\n", name);
+			return -EINVAL;
+		}
+		mount = "";
+	}
+	if (strlen(mount) >= out_len) {
+		fprintf(stderr, "aisio: %s is longer than %zu\n", name,
+		        out_len - 1);
+		return -EINVAL;
+	}
+	strcpy(out, mount);
 
 	return 0;
 }

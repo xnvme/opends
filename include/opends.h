@@ -179,9 +179,9 @@ opends_driver_set_max_direct_io_size(size_t max_direct_io_size);
  * otherwise. Linux only.
  *
  * Raw block mode: with OPENDS_AISIO_RAW_BLOCK=1 the aisio backend also
- * accepts a character device that answers for the controller the
- * driver opened, such as the one homi serves (/dev/xnvme/<bdf>);
- * O_DIRECT is not required. file_offset is then the byte offset on the
+ * accepts the character device that homi serves for a controller the
+ * driver opened (/dev/xnvme/<bdf>). O_DIRECT is not required.
+ * file_offset is then the byte offset on the
  * NVMe namespace, and no file system is involved: nothing
  * else may use the drive meanwhile. Any other character device fails
  * with OPENDS_INVALID_VALUE. A raw handle addresses the namespace the
