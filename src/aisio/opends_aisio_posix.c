@@ -762,14 +762,15 @@ opends_kernel_read_start(struct io_worker *w, struct file_op *op, uint8_t *dst,
 }
 
 int
-opends_kernel_read_setup(struct driver *d, struct io_worker *w)
+opends_kernel_read_setup(struct io_worker *w)
 {
 	struct kernel_read *k = &w->kread;
 	int err;
 
 	/* the same chunk size as on the direct path */
-	k->buf_nbytes = ((size_t)d->mdts_nbytes + OPENDS_DIRECT_ALIGN - 1) &
-	                ~(size_t)(OPENDS_DIRECT_ALIGN - 1);
+	k->buf_nbytes =
+	        ((size_t)w->dev->mdts_nbytes + OPENDS_DIRECT_ALIGN - 1) &
+	        ~(size_t)(OPENDS_DIRECT_ALIGN - 1);
 	err = posix_memalign(&k->buf, OPENDS_DIRECT_ALIGN, k->buf_nbytes);
 	if (err != 0) {
 		k->buf = NULL;
