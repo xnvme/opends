@@ -264,6 +264,16 @@ struct io_worker {
 	pthread_t thread;
 };
 
+/* An xnvme_dev on a controller, and the workers that submit on it. */
+struct handle {
+	const char *be;
+	struct xnvme_dev *xdev;
+	struct io_worker *workers;
+	int n_workers;
+	uint32_t rr_next;
+};
+#define MAX_HANDLES 1
+
 struct nvme_device {
 	char dev_uri[XNVME_IDENT_URI_LEN];
 	/* mountpoint of its filesystem, empty when none is named */
@@ -272,15 +282,13 @@ struct nvme_device {
 	 * (xal_attach) */
 	struct xal *xal;
 	int attach_rc; /* why the attach failed; it is tried only once */
-	struct xnvme_dev *xdev;
 	uint32_t nsid;
 	uint32_t lba_size;
 	uint32_t lba_shift;
 	uint32_t mdts_nbytes;
 	uint64_t ns_nbytes;
-	struct io_worker *workers;
-	int n_workers;
-	uint32_t rr_next;
+	struct handle handles[MAX_HANDLES];
+	int n_handles;
 
 	/* Read admission, see admit_read(). Under admit_lock. */
 	pthread_mutex_t admit_lock;
