@@ -150,6 +150,7 @@ struct write_buf {
  * opends_bounce_kernel.h instead, from a descriptor the thread fills for each
  * round, and every block of the kernel has a landed word. */
 struct file_op_write {
+	bool dma; /* in place, from src by DMA: no buffer, no rounds */
 	struct write_buf *buf;
 	bool deferred;
 	struct opends_stage_copy *desc;
@@ -204,7 +205,7 @@ struct file_op {
 	void *bounce_buf;
 	/* counted as a reader of the file's extents until released */
 	bool held;
-	uint64_t lease_wait_ns; /* since when the read waits for the lease */
+	uint64_t lease_wait_ns; /* since when the op waits for the lease */
 	uint32_t wr_seen;       /* wr_started of the handle at the acquire */
 	bool wr_busy;           /* a write was in flight then */
 	struct file_op_write wr;

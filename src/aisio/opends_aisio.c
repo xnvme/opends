@@ -13,8 +13,9 @@
  * Requires: libxnvme and the CUDA toolkit. The NVMe kernel driver must be
  * unbound from the target device before opends_driver_open runs.
  *
- * Writes to a file go through the mounted file system; see
- * opends_aisio_posix.c.
+ * A write that lands inside a file's written extents goes the same way in
+ * reverse, GPU memory to NVMe by DMA, under the lease. Any other write to a
+ * file goes through the mounted file system; see opends_aisio_posix.c.
  */
 
 #define _GNU_SOURCE
@@ -707,6 +708,88 @@ raw_write_allowed(const struct driver *d, const uint8_t *src, size_t size,
 	return start < d->ns_nbytes;
 }
 
+/* True when every byte of [start, end) is in an extent whose blocks hold the
+ * file's data: not unwritten, not shared. The extents are in file order. */
+static bool
+range_covered(const struct opends_extent *ex, uint32_t n, uint64_t start,
+              uint64_t end)
+{
+	uint64_t pos = start;
+
+	for (uint32_t i = 0; i < n && pos < end; i++) {
+		uint64_t ext_end = ex[i].file_offset + ex[i].length;
+
+		if (ex[i].file_offset > pos) {
+			return false;
+		}
+		if (ext_end > pos) {
+			if (ex[i].flag) {
+				return false;
+			}
+			pos = ext_end;
+		}
+	}
+	return pos >= end;
+}
+
+/* True when the file holds data blocks of its own for all of [start, end), at
+ * or below the file size: a DMA cannot move the size. */
+static bool
+range_is_data(const struct registered_file *h, const struct opends_extent *ex,
+              uint32_t n, uint64_t start, uint64_t end)
+{
+	struct stat st;
+	int err;
+
+	err = fstat(h->fd, &st);
+	if (err < 0 || end > (uint64_t)st.st_size) {
+		return false;
+	}
+	return range_covered(ex, n, start, end);
+}
+
+/* Whether a write to a file goes by DMA: the device would take it from a raw
+ * handle and the file holds data blocks for all of it, so it changes no
+ * mapping. The op takes the extents again when it starts. A write that does
+ * not qualify is staged, which is always safe. */
+static bool
+write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
+             size_t size, off_t file_offset)
+{
+	uint64_t start = (uint64_t)file_offset;
+	struct opends_extent *ex;
+	uint32_t n;
+	bool dma;
+	int err;
+
+	if (!size || file_offset < 0 || size > UINT64_MAX - start) {
+		return false;
+	}
+	if (!raw_write_allowed(d, src, size, start)) {
+		return false;
+	}
+	/* the kernel refuses a read-only descriptor, and reads the edges of a
+	 * write-only one through a second open, which waits for the lease */
+	if (!h->writable || !h->readable) {
+		return false;
+	}
+	/* the kernel appends, or returns when the data is stable */
+	if (h->oflags & (O_APPEND | O_DSYNC)) {
+		return false;
+	}
+	if (!opends_aisio_range_registered(d, src, size)) {
+		return false;
+	}
+	err = lease_extents(d, h, &ex, &n);
+	if (err < 0) {
+		return false;
+	}
+	dma = range_is_data(h, ex, n, start, start + size);
+	free(ex);
+	xal_extents_release(d->xal, h->lease);
+	return dma;
+}
+
 /* Queue zeros for a part of a read that no extent covers, with the worker's
  * marker behind them on the default stream. The file system reads a hole as
  * zeros and counts it. A stream read has no such fill. */
@@ -716,6 +799,11 @@ zero_fill(struct io_worker *w, struct file_op *op, uint8_t *dst, size_t nbytes)
 	struct kernel_read *k = &w->kread;
 	int err;
 
+	/* a write by DMA was chosen for a range with data blocks all over */
+	if (op->is_write) {
+		op->err = OPENDS_INTERNAL_ERROR;
+		return -1;
+	}
 	if (op->mode == FILE_OP_STREAM || !opends_accel->fill_dev_async ||
 	    !opends_accel->stream_write_value32) {
 		op->err = OPENDS_INVALID_VALUE;
@@ -753,7 +841,7 @@ fill_landed(const struct io_worker *w, const struct file_op *op)
 
 #define LEASE_WAIT_NS 5000000000ull
 
-/* True while a read may go on waiting for a lease: the old map is being
+/* True while an op may go on waiting for a lease: the old map is being
  * recalled, or another process has the file open. */
 static bool
 lease_wait(const struct driver *d, struct file_op *op)
@@ -769,9 +857,10 @@ lease_wait(const struct driver *d, struct file_op *op)
 	return now - op->lease_wait_ns < LEASE_WAIT_NS;
 }
 
-/* Resolve where a read of any handle, or a write of a raw handle, lands on
- * the drive; a write to a file takes opends_dispatch_write. Sets op->err on
- * failure, and clears op->planned while the map is being recalled. */
+/* Resolve where a read of any handle, a write of a raw handle or a write to
+ * a file by DMA lands on the drive; a staged write to a file takes
+ * opends_dispatch_write. Sets op->err on failure, and clears op->planned
+ * while the map is being recalled. */
 static void
 plan_io_op(struct io_worker *w, struct file_op *op)
 {
@@ -800,6 +889,14 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		size = op->u.async.size;
 		p->req_start = (uint64_t)op->u.async.file_offset;
 		p->dst_base = (uint8_t *)op->buf_base + op->u.async.buf_offset;
+	}
+	/* DMA was chosen for a write to a file on the values of the call */
+	if (op->is_write && !op->h->raw &&
+	    (size != op->wr.size ||
+	     p->req_start != (uint64_t)op->wr.file_offset ||
+	     p->dst_base != op->wr.src)) {
+		op->err = OPENDS_INVALID_VALUE;
+		return;
 	}
 	if (!opends_aisio_range_registered(d, p->dst_base, size)) {
 		op->err = OPENDS_MEMORY_NOT_REGISTERED;
@@ -851,6 +948,17 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 	}
 	op->lease_wait_ns = 0;
 	if (err < 0) {
+		op->err = OPENDS_FS_SETUP_ERROR;
+		return;
+	}
+	/* the file may have changed since the call chose DMA for a write */
+	if (op->is_write && !op->h->raw &&
+	    !range_is_data(op->h, p->extents, p->extent_count, p->req_start,
+	                   p->req_end)) {
+		free(p->extents);
+		p->extents = NULL;
+		p->extent_count = 0;
+		xal_extents_release(d->xal, op->h->lease);
 		op->err = OPENDS_FS_SETUP_ERROR;
 		return;
 	}
@@ -1063,9 +1171,9 @@ run_bounce_copies(struct file_op *op)
 }
 
 /* Count the op out as a reader once its DMA is done. xal says -ESTALE when a
- * writer got past the lease meanwhile; the data may then not be the file's.
+ * writer got past the lease meanwhile; the blocks may then not be the file's.
  * It says so for a write through OpenDS too, which frees no block, so the
- * read stands. */
+ * op stands. */
 static void
 release_extents(struct file_op *op)
 {
@@ -1118,16 +1226,23 @@ complete_read_op(struct file_op *op)
 /*  Writes                                                            */
 /* ------------------------------------------------------------------ */
 
-/* A write to a file is staged through the file system; one to a raw handle
- * goes to the device as a read does. */
+/* A write to a raw handle goes to the device as a read does. A write to a
+ * file does too when write_by_dma() took it at its call, and is staged
+ * through the file system otherwise. */
 static inline bool
-write_is_staged(bool is_write, const struct registered_file *h)
+write_to_file(bool is_write, const struct registered_file *h)
 {
 	return is_write && !h->raw;
 }
 
+static inline bool
+write_is_staged(const struct file_op *op)
+{
+	return write_to_file(op->is_write, op->h) && !op->wr.dma;
+}
+
 /* Start a PENDING op. Returns true when it has to stay pending: a write
- * that waits for a buffer, or a read that waits for its map, for the kernel
+ * that waits for a buffer, or an op that waits for its map, for the kernel
  * read buffer or to be admitted. */
 static bool
 dispatch_pending(struct io_worker *w, struct file_op *op)
@@ -1135,7 +1250,7 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 	struct driver *d = w->drv;
 	bool behind;
 
-	if (write_is_staged(op->is_write, op->h)) {
+	if (write_is_staged(op)) {
 		return opends_dispatch_write(w, op);
 	}
 	if (!op->planned && !op->is_write) {
@@ -1189,7 +1304,9 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 static void
 reap_in_flight(struct io_worker *w, struct file_op *op)
 {
-	if (write_is_staged(op->is_write, op->h)) {
+	off_t page, lo, hi;
+
+	if (write_is_staged(op)) {
 		opends_write_poll(w, op);
 		return;
 	}
@@ -1198,6 +1315,15 @@ reap_in_flight(struct io_worker *w, struct file_op *op)
 	}
 	if (op->chunks_remaining || op->bounces_outstanding) {
 		return;
+	}
+	/* the kernel did not see a write by DMA: the cached pages it touched
+	 * are old, and only whole pages are dropped */
+	if (op->held && op->is_write) {
+		page = sysconf(_SC_PAGESIZE);
+		lo = op->wr.file_offset & ~(page - 1);
+		hi = (op->wr.file_offset + (off_t)op->wr.size + page - 1) &
+		     ~(page - 1);
+		posix_fadvise(op->h->fd, lo, hi - lo, POSIX_FADV_DONTNEED);
 	}
 	/* the fill needs no extents or drive, and may wait for a stream */
 	release_extents(op);
@@ -1220,7 +1346,7 @@ poll_stream_pending(struct io_worker *w, struct file_op *op)
 {
 	uint32_t gate;
 
-	if (write_is_staged(op->is_write, op->h) && op->wr.rounds) {
+	if (write_is_staged(op) && op->wr.rounds) {
 		if (!op->err &&
 		    __atomic_load_n(op->wr.landed, __ATOMIC_ACQUIRE) < 1)
 			return true;
@@ -2001,16 +2127,24 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 	future->done = 0;
 	future->result = 0;
 
-	/* A write's buffer, while the pool can give one; the I/O thread takes
-	 * one later otherwise. Pinning is an accelerator call, so it is this
-	 * thread's. */
-	bool staged = write_is_staged(is_write, fh);
+	/* A write inside the file's extents goes by DMA from its source and
+	 * takes no buffer. The others take one while the pool can give one;
+	 * the I/O thread takes one later otherwise. Pinning is an accelerator
+	 * call, so it is this thread's. */
+	bool to_file = write_to_file(is_write, fh);
 	struct write_buf *buf = NULL;
-	if (staged && size) {
-		int buf_rc = opends_write_buf_take_or_grow(d, &buf);
+	bool dma = false;
+	if (to_file && size) {
+		dma = write_by_dma(d, (struct registered_file *)fh,
+		                   (const uint8_t *)buf_base + buf_offset, size,
+		                   file_offset);
+		if (!dma) {
+			int buf_rc = opends_write_buf_take_or_grow(d, &buf);
 
-		if (buf_rc != 0) {
-			return opends_err_dev(OPENDS_INTERNAL_ERROR, buf_rc);
+			if (buf_rc != 0) {
+				return opends_err_dev(OPENDS_INTERNAL_ERROR,
+				                      buf_rc);
+			}
 		}
 	}
 
@@ -2024,11 +2158,12 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 	op->h = (struct registered_file *)fh;
 	op->buf_base = buf_base;
 	op->err = 0;
-	if (staged) {
+	if (to_file) {
 		opends_write_init(&op->wr,
 		                  (const uint8_t *)buf_base + buf_offset, size,
 		                  file_offset, buf_offset);
 		op->wr.buf = buf;
+		op->wr.dma = dma;
 	}
 	op->u.async.size = size;
 	op->u.async.file_offset = file_offset;
@@ -2129,31 +2264,21 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 
 	/* A write is staged by copies queued below, ahead of the gate, so it
 	 * takes the parameters of the call and its buffer now; a full pool
-	 * waits for the I/O threads. A source the thread would refuse stages
+	 * waits for the I/O threads. On those values a write inside the
+	 * file's extents goes by DMA from its source instead, with no buffer
+	 * and a gate like a read's. A source the thread would refuse stages
 	 * nothing and fails at the gate. */
 	size_t wsize = 0;
 	off_t wfoff = 0;
 	off_t wboff = 0;
 	struct write_buf *buf = NULL;
+	bool dma = false;
 	opends_op_error_t werr = OPENDS_SUCCESS;
-	bool staged = write_is_staged(is_write, fh);
-	bool deferred = staged && !opends_stream->fixed;
+	bool to_file = write_to_file(is_write, fh);
+	bool deferred = to_file && !opends_stream->fixed;
 	struct opends_direct_geom geom;
 	int buf_rc = 0;
-	if (staged && !deferred) {
-		/* a write of more rounds than a call can queue goes through
-		 * the resident kernel, which reads the same values later */
-		opends_direct_span(*file_offset_p, *size_p, &geom);
-		deferred = geom.span >
-		           OPENDS_FIXED_ROUNDS_MAX * d->cfg.write_buf_nbytes;
-	}
-	if (deferred) {
-		buf_rc = opends_write_buf_take_or_grow(d, &buf);
-		while (buf_rc == 0 && !buf) {
-			sched_yield();
-			buf = opends_write_buf_take(d);
-		}
-	} else if (staged) {
+	if (to_file && !deferred) {
 		wsize = *size_p;
 		wfoff = *file_offset_p;
 		wboff = *buf_offset_p;
@@ -2161,11 +2286,29 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 		                     d, (uint8_t *)buf_base + wboff, wsize)) {
 			werr = OPENDS_MEMORY_NOT_REGISTERED;
 		} else if (wsize) {
-			buf_rc = opends_write_buf_take_or_grow(d, &buf);
-			while (buf_rc == 0 && !buf) {
-				sched_yield();
-				buf = opends_write_buf_take(d);
+			dma = write_by_dma(d, (struct registered_file *)fh,
+			                   (const uint8_t *)buf_base + wboff,
+			                   wsize, wfoff);
+		}
+		if (wsize && !werr && !dma) {
+			/* a write of more rounds than a call can queue goes
+			 * through the resident kernel, which reads the same
+			 * values later */
+			opends_direct_span(wfoff, wsize, &geom);
+			deferred = geom.span > OPENDS_FIXED_ROUNDS_MAX *
+			                               d->cfg.write_buf_nbytes;
+			if (deferred) {
+				wsize = 0;
+				wfoff = 0;
+				wboff = 0;
 			}
+		}
+	}
+	if (deferred || (to_file && wsize && !werr && !dma)) {
+		buf_rc = opends_write_buf_take_or_grow(d, &buf);
+		while (buf_rc == 0 && !buf) {
+			sched_yield();
+			buf = opends_write_buf_take(d);
 		}
 	}
 	if (buf_rc != 0)
@@ -2188,11 +2331,12 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 	op->u.stream.bytes_read_p = bytes_p;
 	op->u.stream.opends_stream = opends_stream;
 	op->u.stream.seq = seq;
-	if (staged) {
+	if (to_file) {
 		opends_write_init(&op->wr, (const uint8_t *)buf_base + wboff,
 		                  wsize, wfoff, wboff);
 		op->wr.deferred = deferred;
 		op->wr.buf = buf;
+		op->wr.dma = dma;
 		if (buf && !deferred) {
 			opends_write_geometry(d, &op->wr);
 		}
@@ -2205,11 +2349,11 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 	 * gate word (strictly monotonic, two phases per op): the submitter
 	 * publishes 2*seq on arrival and parks, and the I/O thread's store of
 	 * 2*seq+1 releases it once the I/O is done (a read's DMA landed, or a
-	 * write's source was staged or, on a raw handle, written). A staged
-	 * write publishes nothing: its first landed round says the stream has
-	 * arrived, and it parks at the release. Do not roll back seq on
-	 * failure: a reused seq would let the I/O thread's gate check pass
-	 * before the stream is ready.
+	 * write's source was staged or, on a raw handle or by DMA, written). A
+	 * staged write publishes nothing: its first landed round says the
+	 * stream has arrived, and it parks at the release. Do not roll back
+	 * seq on failure: a reused seq would let the I/O thread's gate check
+	 * pass before the stream is ready.
 	 *
 	 * launch_host_func is faster when no copy kernel is enqueued per op.
 	 * Otherwise stream_write/stream_wait is. The gate ops are commands the
@@ -2234,7 +2378,7 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 		if (accel_rc != 0) {
 			op->err = OPENDS_INTERNAL_ERROR;
 		}
-	} else if (staged && op->wr.rounds) {
+	} else if (to_file && !dma && op->wr.rounds) {
 		accel_rc = opends_stream_write_enqueue(d, op, cus);
 		if (accel_rc != 0) {
 			/* the rounds already queued run: the I/O thread drains

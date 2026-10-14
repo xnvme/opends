@@ -197,8 +197,9 @@ or the one `HOMI_NVME_DRIVER` names.
   controller up. The driver joins that group as a secondary and allocates its
   own I/O queues. File extents come from xal, which maps a registered file
   under a lease, on the file system mounted from the qublk-exported block
-  device. Reads and writes are supported. A handle can also be the drive
-  itself (raw block mode, below), with reads and writes as P2P DMA at
+  device. Reads are P2P DMA, and so are writes inside the file's written
+  extents; see Reads, writes and the lease below. A handle can also be the
+  drive itself (raw block mode, below), with reads and writes as P2P DMA at
   namespace offsets. Requires xNVMe, xal, and the CUDA toolkit.
 
 ## OpenDS AiSIO configuration
@@ -248,11 +249,11 @@ the open.
   through, in MiB. Default 16. A larger write goes through its buffer in
   rounds.
 - `OPENDS_AISIO_WRITE_BUFS`: Most buffers the driver pins, allocated as writes
-  need them. Default four per I/O thread. Every write in flight holds one: a
-  stream write from its call, the others from their dispatch. A stream write
-  call that finds none free waits for one, so an application that queues many
-  stream writes behind work its own thread must still release needs a pool
-  at least that large.
+  need them. Default four per I/O thread. Every staged write in flight holds
+  one: a stream write from its call, the others from their dispatch. A stream
+  write call that finds none free waits for one, so an application that queues
+  many stream writes behind work its own thread must still release needs a
+  pool at least that large.
 
 ### Reads, writes and the lease
 
@@ -281,33 +282,62 @@ with `OPENDS_FS_SETUP_ERROR`.
   rely on `SIGIO` sent to the process. xal takes the lease breaks through
   them.
 
-Writes through OpenDS (`opends_sync_write`, `opends_async_write`,
-`opends_stream_write`) go through the kernel and are correct: the bytes land
-in the file, and a kernel read sees them. So does a read through OpenDS: the
-driver maps the file again before the next read of it, and a read in flight
-during the write returns its range as it was.
+A write whose range lies inside the file's written extents, at or below the
+file size, goes GPU to NVMe by DMA when it is LBA-aligned and its source is a
+registered buffer. The descriptor has to be open for reading and writing,
+without `O_APPEND`, `O_DSYNC` or `O_SYNC`. The choice is made at the call, on
+the values of the call, so a stream write takes this path only on a stream
+registered with the three `FIXED` flags described below. When the write
+starts, it takes the file's extents under the lease and holds them until it
+has landed, so a writer elsewhere waits for it. It waits for the lease as a
+read does, up to 5 seconds while another process has the file open. A write
+that does not get the lease, or whose range the file no longer holds data
+blocks for by then, fails with `OPENDS_FS_SETUP_ERROR`. The write changes no
+mapping, so a read that follows returns the written bytes.
+
+Every other write, an append, a write into a hole or into an unwritten or
+shared extent, an unaligned one, or a stream write without the flags, goes
+through the kernel-mounted filesystem, which allocates blocks as needed, and
+is correct too: the bytes land in the file, and a kernel read sees them. So
+does a read through OpenDS: the driver maps the file again before the next
+read of it, and a read or a write by DMA in flight during it is not
+disturbed. A write from a buffer that is not registered is refused on either
+path with `OPENDS_MEMORY_NOT_REGISTERED`, and a write through a read-only
+descriptor takes the kernel path, which refuses it.
 
 The application may also change the file through the registered descriptor
-itself. A read that starts after the change sees it. A read in flight during
-it fails with `OPENDS_FS_SETUP_ERROR`, since the change may have freed the
-blocks it read.
+itself. The driver sees a change by the file's size and ctime, and a read or
+a write that starts after it uses the new layout. A read in flight during it
+fails with `OPENDS_FS_SETUP_ERROR`, since the change may have freed the
+blocks it read. A write by DMA in flight during it fails the same way, after
+it may have written to those blocks: do not truncate or punch a file while a
+write to it is in flight. A change that moves neither size nor ctime is not
+seen, so a write by DMA after it can land on blocks the file no longer holds
+alone: a reflink copy taken from the registered descriptor, or a second
+change in the same timestamp tick as the one before.
 
-The source of a write is copied out of GPU memory into a pinned buffer, on
-the user's stream for a stream write, and the I/O thread only polls for the
-copy: it never makes a CUDA call that waits, since a stream may be waiting at
-a gate for that thread.
+The source of a kernel-path write is copied out of GPU memory into a pinned
+buffer, on the user's stream for a stream write, and the I/O thread only
+polls for the copy: it never makes a CUDA call that waits, since a stream may
+be waiting at a gate for that thread.
 
 A stream write on a stream registered with the three `FIXED` flags of
 `opends_stream_register` (`OPENDS_STREAM_FIXED_BUF_OFFSET`,
 `_FIXED_FILE_OFFSET`, `_FIXED_FILE_SIZE`, the flags of
-`cuFileStreamRegister`) takes its size and offsets at the call and copies
-with the copy engine; a value the stream changes later fails the write with
-`OPENDS_INVALID_VALUE`. Without the flags a kernel on the stream reads the
+`cuFileStreamRegister`) takes its size and offsets at the call and, unless it
+goes by DMA, copies with the copy engine; a value the stream changes later
+fails the write with `OPENDS_INVALID_VALUE`. Without the flags a kernel on the stream reads the
 values when the stream reaches the write and copies them, staying resident
 until the last round of a write larger than the buffer has landed. A write
 of more than 64 buffers goes through the kernel with the flags too, since a
 stream takes only so many queued commands. Pass the flags when the values
 are set before the call, which is the common case.
+
+The DMA path writes only extents that hold the file's data. A range
+preallocated with `fallocate`, which the filesystem reads as zeros, and blocks
+shared by reflink take the kernel path, which converts or unshares them. A DMA
+write leaves the file's timestamps alone and drops the cached pages of its
+range when it has landed.
 
 ### Raw block mode
 

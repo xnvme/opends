@@ -685,7 +685,8 @@ count_bytes(const void *dev, size_t len, int byte)
 }
 
 /* A write through the handle lands while a read of another range of the file
- * is in flight. The read returns its range. */
+ * is in flight. The read returns its range. The write ends off the block
+ * grid, so the kernel carries it and the file's ctime moves. */
 static enum outcome
 case_write_during_read(const char *dir)
 {
@@ -722,7 +723,7 @@ case_write_during_read(const char *dir)
 	if (oerr.err != OPENDS_SUCCESS) {
 		goto out;
 	}
-	oerr = opends_async_write(fh, gpu, BLK, (off_t)(half + 64 * MIB), 0,
+	oerr = opends_async_write(fh, gpu, BLK - 1, (off_t)(half + 64 * MIB), 0,
 	                          &wfuture);
 	if (oerr.err != OPENDS_SUCCESS) {
 		await_read(&rfuture);
@@ -749,7 +750,7 @@ case_write_during_read(const char *dir)
 	        "  read returned %zd at +%.3f s, write returned %zd at +%.3f "
 	        "s\n",
 	        rn, t_read - t0, wn, t_write - t0);
-	if (wn != (ssize_t)BLK) {
+	if (wn != (ssize_t)(BLK - 1)) {
 		goto out;
 	}
 	if (t_write > t_read) {
@@ -779,7 +780,9 @@ out:
 #define MIXED_READ_SIZE (64 * MIB)
 
 /* Rounds of reads of the first half of a file with writes into the second
- * half in flight, all through one handle. Every read and write succeeds. */
+ * half in flight, all through one handle. Every other write ends off the
+ * block grid, so the kernel carries it; the rest go by DMA. Every read and
+ * write succeeds. */
 static enum outcome
 case_mixed_load(const char *dir)
 {
@@ -791,6 +794,7 @@ case_mixed_load(const char *dir)
 	int bad_reads = 0, bad_writes = 0;
 	opends_error_t oerr;
 	void *big = NULL;
+	size_t wlen;
 	off_t off;
 	int fd = -1;
 	int err;
@@ -825,7 +829,9 @@ case_mixed_load(const char *dir)
 			off = (off_t)(half + ((round * MIXED_WRITES + i) %
 			                      (half / MIB)) *
 			                             MIB);
-			oerr = opends_async_write(fh, gpu, MIB, off, 0, &wf[i]);
+			wlen = MIB - i % 2;
+			oerr = opends_async_write(fh, gpu, wlen, off, 0,
+			                          &wf[i]);
 			if (oerr.err != OPENDS_SUCCESS) {
 				goto out;
 			}
@@ -835,7 +841,8 @@ case_mixed_load(const char *dir)
 			        await_read(&rf[i]) != (ssize_t)MIXED_READ_SIZE;
 		}
 		for (int i = 0; i < MIXED_WRITES; i++) {
-			bad_writes += await_read(&wf[i]) != (ssize_t)MIB;
+			wlen = MIB - i % 2;
+			bad_writes += await_read(&wf[i]) != (ssize_t)wlen;
 		}
 	}
 	fprintf(stderr,

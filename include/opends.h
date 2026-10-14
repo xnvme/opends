@@ -267,17 +267,16 @@ OPENDS_API ssize_t opends_sync_write(opends_handle_t fh, const void *buf_base,
  * submission time. A NULL stream is the default stream. The flags of
  * opends_stream_register are cuFileStreamRegister's: each FIXED flag says
  * that the value is set at the call and may be read then. A stream write
- * on a stream registered with all three copies its source with the copy
- * engine, using the values of the call, and fails with OPENDS_INVALID_VALUE
- * when it finds one changed; without them, and for a write of more than 64
- * write buffers, a kernel on the stream reads the values when the stream
- * reaches the write.
+ * on a stream registered with all three uses the values of the call, and
+ * fails with OPENDS_INVALID_VALUE when it finds one changed; without them,
+ * and for a write of more than 64 write buffers, a kernel on the stream
+ * reads the values when the stream reaches the write.
  *
  * Backend limits (aisio): at most 8192 streams may be registered at
  * once; opends_stream_register returns OPENDS_INTERNAL_ERROR past that.
  * Each I/O worker holds at most 1024 operations in flight; a full queue
- * applies back-pressure rather than failing. A stream write holds one of
- * the backend's write buffers from the call until it completes, and a
+ * applies back-pressure rather than failing. A stream write that the backend
+ * copies holds one of its write buffers from the call until it completes, and a
  * call that finds none free waits for one: queue no more stream writes
  * ahead of a stream's progress than there are buffers when that progress
  * needs the calling thread.

@@ -22,7 +22,7 @@ TESTS_BY_BACKEND = {
               "coherency", "sparse_read", "lease", "async_read",
               "async_read_busy_spin", "batch_read",
               "stream_read", "stream_read_busy_spin", "sync_write",
-              "stream_write", "python", "raw_block"],
+              "stream_write", "p2p_write", "python", "raw_block"],
 }
 ALL_TESTS = sorted({t for ts in TESTS_BY_BACKEND.values() for t in ts})
 
@@ -53,6 +53,8 @@ def _steps_for(backends, tests):
         steps.append("test_coherency_prep")
     if any(t == "sparse_read" for _, t in selected):
         steps.append("test_sparse_read_prep")
+    if any(t == "p2p_write" for _, t in selected):
+        steps.append("test_p2p_write_prep")
     for b, t in selected:
         if b == "aisio":
             continue
