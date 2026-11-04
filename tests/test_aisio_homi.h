@@ -36,10 +36,8 @@ struct aisio_homi {
  * printed). On failure nothing needs tearing down.
  *
  * `flags` is passed to open(2) and must include O_DIRECT; read tests use
- * O_RDONLY, write tests O_RDWR (optionally O_CREAT|O_TRUNC). Extents are
- * resolved per I/O (not at registration), so a freshly created file just
- * works: the re-index the first opends_sync_write performs makes its blocks
- * resolvable.
+ * O_RDONLY, write tests O_RDWR (optionally O_CREAT|O_TRUNC). The file is
+ * mapped again after a write, so a freshly created file just works.
  */
 static inline int
 aisio_homi_setup_flags(const char *path, int flags, struct aisio_homi *out)

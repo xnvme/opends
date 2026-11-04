@@ -503,6 +503,7 @@ write_complete(struct driver *d, struct file_op *op)
 	struct file_op_write *wr = &op->wr;
 	ssize_t n = op->err ? -(ssize_t)op->err : (ssize_t)wr->size;
 
+	__atomic_fetch_add(&op->h->wr_done, 1, __ATOMIC_ACQ_REL);
 	if (wr->buf) {
 		/* a copy with no signal behind it may still land: keep the
 		 * buffer out of the pool */
@@ -612,6 +613,7 @@ opends_dispatch_write(struct io_worker *w, struct file_op *op)
 		}
 	}
 	__atomic_store_n(&op->state, FILE_OP_IN_FLIGHT, __ATOMIC_RELEASE);
+	__atomic_fetch_add(&op->h->wr_started, 1, __ATOMIC_ACQ_REL);
 	if (op->err) {
 		write_abort(op);
 	} else if (op->mode == FILE_OP_STREAM && wr->deferred) {
