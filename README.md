@@ -77,7 +77,7 @@ fresh Ubuntu installation.
 
 ### Build
 
-xNVMe (v0.8.0), xal (v0.4.0) and OpenDS:
+xNVMe (v0.8.0), xal (v0.5.0) and OpenDS:
 
 ```sh
 git clone https://github.com/xnvme/xnvme
@@ -91,9 +91,9 @@ cd ..
 
 git clone https://github.com/xnvme/xal
 cd xal
-git checkout v0.4.0
+git checkout v0.5.0
 git submodule update --init --recursive
-meson setup build -Dxal-server=enabled
+meson setup build
 meson compile -C build
 meson install -C build
 cd ..
@@ -106,7 +106,7 @@ meson install -C build
 ldconfig
 ```
 
-xNVMe brings the `homi` and `qublk` tools, and xal brings `xal-server`.
+xNVMe brings the `homi` and `qublk` tools.
 
 ### Run
 
@@ -150,39 +150,24 @@ and wait until it prints `/dev/ublkb0 ... ready`:
 xnvme qublk serve $BDF --homi-id 1 --be upcie --nqueues 1 &
 ```
 
-`xal-server` publishes where the files are on the drive. Create its
-configuration, `xal-server.conf`, with the mount point of the drive:
-
-```toml
-devices = [
-  { uri = "/dev/ublkb0", shm_name = "/xal_dev0", mountpoint = "<mount-point>" },
-]
-```
-
-Mount the file system and start it, and wait until it prints `published`,
-which is when its first index is ready:
+Mount the file system:
 
 ```sh
 mount /dev/ublkb0 $MNT
-xal-server --config xal-server.conf &
 ```
 
-Run your OpenDS application, with the two variables that tell OpenDS where
-the index and the mount are. For example, from the OpenDS checkout, the
-example that reads a file into GPU memory:
+Run your OpenDS application, with the variable that tells OpenDS where the
+mount is. For example, from the OpenDS checkout, the example that reads a
+file into GPU memory:
 
 ```sh
-export OPENDS_XAL_SHM=/xal_dev0 OPENDS_HOMI_MNT=$MNT
+export OPENDS_HOMI_MNT=$MNT
 build/sync_read_example $MNT/<file>
 ```
 
-A file has to be on the drive before `xal-server` starts (see
-[Writes and the extent index](#writes-and-the-extent-index)).
-
-Stop the three in reverse order, and give the drive back to the kernel:
+Stop the two in reverse order, and give the drive back to the kernel:
 
 ```sh
-kill %xal-server; wait %xal-server
 umount $MNT
 kill %qublk; wait %qublk
 kill %homi; wait %homi
@@ -193,7 +178,8 @@ echo $BDF > /sys/bus/pci/drivers/nvme/bind
 
 `tasks/steps/homi_stack_up.sh` and `homi_stack_down.sh` do the same in one
 call, with waits and checks. They bind the driver that fits the IOMMU's mode,
-or the one `HOMI_NVME_DRIVER` names.
+or the one `HOMI_NVME_DRIVER` names. They also start `xal-server`, so for
+them build xal with `-Dxal-server=enabled`.
 
 ## Backends
 
@@ -210,11 +196,11 @@ or the one `HOMI_NVME_DRIVER` names.
   [AiSIO](https://github.com/xnvme/aisio). A homi server (an xNVMe tool) is
   the primary of an xNVMe multi-process group and holds the userspace NVMe
   controller up. The driver joins that group as a secondary and allocates its
-  own I/O queues. File extents come from the index xal-server publishes over
-  POSIX shared memory, built over the qublk-exported block device. Reads and
-  writes are supported. A handle can also be the drive itself (raw block
-  mode, below), with reads and writes as P2P DMA at namespace offsets.
-  Requires xNVMe, xal, and the CUDA toolkit.
+  own I/O queues. File extents come from xal, which maps a registered file
+  under a lease, on the file system mounted from the qublk-exported block
+  device. Reads and writes are supported. A handle can also be the drive
+  itself (raw block mode, below), with reads and writes as P2P DMA at
+  namespace offsets. Requires xNVMe, xal, and the CUDA toolkit.
 
 ## OpenDS AiSIO configuration
 
@@ -222,8 +208,11 @@ The AiSIO backend reads its configuration from environment variables at
 `opends_driver_open`. Values that are out of range, or not a number, fail
 the open.
 
-- `OPENDS_XAL_SHM`: Shared-memory name of the xal-server extent index.
-  Default `/xal_dev0`.
+- `OPENDS_HOMI_MNT`: Mountpoint of the filesystem on the device the homi
+  group holds. The driver maps a registered file there, under a lease on the
+  registered descriptor, and reads no index. No default; the open fails
+  without it, except in raw block mode, where the registration of a file
+  fails instead.
 - `OPENDS_AISIO_IO_THREADS`: Number of internal IO worker threads. Default 2.
   Driver open creates one NVMe queue per worker.
 - `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 8.
@@ -261,19 +250,48 @@ the open.
   stream writes behind work its own thread must still release needs a pool
   at least that large.
 
-### Writes and the extent index
+### Reads, writes and the lease
 
-Every read through the AiSIO backend resolves the file's extents in the index
-that xal-server publishes. The stack runs xal-server with `watchmode = 0`, so
-the index describes the file system as it was when xal-server started, and
-nothing updates it while the stack is up.
+`opends_handle_register` takes a lease on the file (`F_SETLEASE`): a read
+lease through a read-only descriptor, a write lease otherwise. Every read
+takes the file's extents under that lease, so another process that opens the
+file for writing, or truncates it, waits until the reads in flight are done.
+A read that starts after that stays pending until the other process has
+closed the file, and then maps the file again. After 5 seconds it fails
+with `OPENDS_FS_SETUP_ERROR`.
+
+- The file must be on the file system at `OPENDS_HOMI_MNT`. A file of another
+  one fails the registration with `OPENDS_DEVICE_NOT_FOUND`.
+- The process must own the file or hold `CAP_LEASE`. Without either the
+  registration fails with `OPENDS_PERMISSION_DENIED`.
+- A file is registered once. A second descriptor of it fails with
+  `OPENDS_HANDLE_ALREADY_REGISTERED`.
+- A read-only descriptor needs the file to be open for writing nowhere, and a
+  descriptor open for writing needs it to be open nowhere else. Otherwise the
+  registration fails with `OPENDS_FS_SETUP_ERROR`. Under a write lease every
+  other open of the file waits for the reads, not only one for writing.
+- Reads have to finish within `/proc/sys/fs/lease-break-time` seconds of the
+  other process's open, 45 by default. After that the kernel lets it through,
+  and a read in flight fails with `OPENDS_FS_SETUP_ERROR`.
+- While the driver is open, the application must not use `SIGRTMIN+7`, nor
+  rely on `SIGIO` sent to the process. xal takes the lease breaks through
+  them.
 
 Writes through OpenDS (`opends_sync_write`, `opends_async_write`,
 `opends_stream_write`) go through the kernel and are correct: the bytes land
-in the file, and a kernel read sees them. The source is copied out of GPU
-memory into a pinned buffer, on the user's stream for a stream write, and the
-I/O thread only polls for the copy: it never makes a CUDA call that waits,
-since a stream may be waiting at a gate for that thread.
+in the file, and a kernel read sees them. So does a read through OpenDS: the
+driver maps the file again before the next read of it, and a read in flight
+during the write returns its range as it was.
+
+The application may also change the file through the registered descriptor
+itself. A read that starts after the change sees it. A read in flight during
+it fails with `OPENDS_FS_SETUP_ERROR`, since the change may have freed the
+blocks it read.
+
+The source of a write is copied out of GPU memory into a pinned buffer, on
+the user's stream for a stream write, and the I/O thread only polls for the
+copy: it never makes a CUDA call that waits, since a stream may be waiting at
+a gate for that thread.
 
 A stream write on a stream registered with the three `FIXED` flags of
 `opends_stream_register` (`OPENDS_STREAM_FIXED_BUF_OFFSET`,
@@ -287,21 +305,6 @@ of more than 64 buffers goes through the kernel with the flags too, since a
 stream takes only so many queued commands. Pass the flags when the values
 are set before the call, which is the common case.
 
-**Undefined behaviour:** reading through OpenDS what was written after
-xal-server indexed. That read may return the bytes from before the write,
-zeros, or another file's blocks, and no error. It covers a file created
-after the index, bytes appended to a file, a hole that a write filled, and an
-overwrite the file system placed in new blocks. An in-place overwrite of
-blocks that were allocated at index time usually reads back correctly, but
-XFS does not promise it, and OpenDS does not check it.
-
-To read written data through OpenDS, restart xal-server after the writes so it
-indexes again. A process that opened the driver before the restart stays on the
-old index: its next read fails with `OPENDS_FS_SETUP_ERROR` after five seconds,
-and it must call `opends_driver_close()` and `opends_driver_open()` to attach to
-the new index. This restriction is temporary: a re-index on request is being
-pursued in xal-server, and the restriction goes when it lands.
-
 ### Raw block mode
 
 With `OPENDS_AISIO_RAW_BLOCK=1`, `opends_handle_register` accepts a character
@@ -311,13 +314,12 @@ device that answers for the controller, such as the one homi serves
 the LBA, with no filesystem or extent lookup in the path. All I/O families
 work: sync, async, stream and batch.
 
-In this mode the driver opens without an index and attaches to it when the
-first regular file is registered, with the wait and the error the open has
-otherwise; a failed attach is final until the driver is closed and opened
-again.
+In this mode `opends_driver_open` does not need `OPENDS_HOMI_MNT`: the driver
+opens xal on the mount when the first regular file is registered. A failure
+there is final until the driver is closed and opened again.
 
-A raw handle needs no index, so the stack for raw block mode is
-`xnvme homi serve` alone: no qublk, no file system and no xal-server. This is
+A raw handle needs no extents, so the stack for raw block mode is
+`xnvme homi serve` alone: no qublk and no file system. This is
 the uGDS-style use, a KV cache for instance, where the process owns the drive
 and lays it out itself. `test_raw_block_aisio` runs that way in the test suite.
 

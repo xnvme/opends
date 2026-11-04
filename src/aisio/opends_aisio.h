@@ -86,6 +86,13 @@ struct registered_file {
 	bool raw;
 	struct registered_file *next;
 	struct registered_file **prevp;
+	struct xal_inode *lease; /* the file as attached to xal; NULL if raw */
+	/* size and ctime when the map was last checked; under lock */
+	off_t size;
+	struct timespec ctime;
+	pthread_mutex_t lock; /* orders the map again against acquires */
+	uint32_t wr_started;  /* writes through OpenDS: dispatched */
+	uint32_t wr_done;     /* and completed */
 };
 
 struct opends_stream {
@@ -179,6 +186,11 @@ struct file_op {
 	struct bounce_slot bounces[BOUNCE_SLOTS];
 	int n_bounces;
 	void *bounce_buf;
+	/* counted as a reader of the file's extents until released */
+	bool held;
+	uint64_t lease_wait_ns; /* since when the read waits for the lease */
+	uint32_t wr_seen;       /* wr_started of the handle at the acquire */
+	bool wr_busy;           /* a write was in flight then */
 	struct file_op_write wr;
 	union {
 		struct file_op_stream stream;
@@ -228,8 +240,9 @@ struct driver {
 	/* NVMe device the HOMI server owns */
 	char dev_uri[XNVME_IDENT_URI_LEN];
 	struct aisio_config cfg; /* from the environment at open */
-	struct xal *xal; /* the index xal-server publishes (index_attach) */
-	int attach_rc;   /* why the attach failed; it is tried only once */
+	/* opened on the mount in the read-lease mode (xal_attach) */
+	struct xal *xal;
+	int attach_rc; /* why the attach failed; it is tried only once */
 	struct xnvme_dev *xdev;
 	uint32_t nsid;
 	uint32_t lba_size;

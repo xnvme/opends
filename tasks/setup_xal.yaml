@@ -7,8 +7,7 @@ doc: |
 
   xal (eXtent Access Library) is a transitive dependency of fil; fil's
   iter walks the on-device XFS metadata via xal to enumerate the
-  dataset. OpenDS links it too, to attach to the extent index that
-  xal-server publishes over shared memory.
+  dataset. OpenDS links it too, to map a registered file under a lease.
 
   Assumes the OpenDS tree has been synced to the target (setup_deps.py
   does this).

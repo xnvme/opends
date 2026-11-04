@@ -72,7 +72,7 @@ artifact on the run. A bench job that ran its legs also uploads
 record, the raw filperf logs and the report, and `report.md` beside it,
 so a collector fetches one artifact per job. The reference datasets
 must already be present on the machine, and nothing else should be:
-filperf indexes the whole filesystem, so the suite removes its files at
+xal-server indexes the whole filesystem, so the suite removes its files at
 the end of a run, and a file left by other work changes the bench or
 crashes it.
 

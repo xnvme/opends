@@ -182,7 +182,7 @@ opends_driver_set_max_direct_io_size(size_t max_direct_io_size);
  * accepts a character device that answers for the controller the
  * driver opened, such as the one homi serves (/dev/xnvme/<bdf>);
  * O_DIRECT is not required. file_offset is then the byte offset on the
- * NVMe namespace, and no file system or xal-server is involved: nothing
+ * NVMe namespace, and no file system is involved: nothing
  * else may use the drive meanwhile. Any other character device fails
  * with OPENDS_INVALID_VALUE. A raw handle addresses the namespace the
  * driver opened, whatever the controller has.
