@@ -25,6 +25,8 @@
 
 #include <linux/nvme_ioctl.h>
 
+#define NO_WAITER UINT64_MAX
+
 static struct driver *drv;
 static long use_count;
 
@@ -767,13 +769,19 @@ lease_wait(const struct driver *d, struct file_op *op)
 	return now - op->lease_wait_ns < LEASE_WAIT_NS;
 }
 
-/* Reads of any handle and writes of a raw handle; a write to a file takes
- * opends_dispatch_write. */
+/* Resolve where a read of any handle, or a write of a raw handle, lands on
+ * the drive; a write to a file takes opends_dispatch_write. Sets op->err on
+ * failure, and clears op->planned while the map is being recalled. */
 static void
-start_io_op(struct io_worker *w, struct file_op *op)
+plan_io_op(struct io_worker *w, struct file_op *op)
 {
 	struct driver *d = w->drv;
+	struct io_plan *p = &op->plan;
+	uint32_t lba_mask = d->lba_size - 1;
+	size_t size;
+	int err = 0;
 
+	memset(p, 0, sizeof(*p));
 	if (d->lba_size == 0) {
 		op->err = OPENDS_INTERNAL_ERROR;
 		return;
@@ -783,85 +791,167 @@ start_io_op(struct io_worker *w, struct file_op *op)
 		return;
 	}
 
-	size_t size;
-	uint64_t req_start;
-	uint8_t *dst_base;
 	if (op->mode == FILE_OP_STREAM) {
 		size = *op->u.stream.size_p;
-		req_start = (uint64_t)*op->u.stream.file_offset_p;
-		dst_base = (uint8_t *)op->buf_base + *op->u.stream.buf_offset_p;
+		p->req_start = (uint64_t)*op->u.stream.file_offset_p;
+		p->dst_base =
+		        (uint8_t *)op->buf_base + *op->u.stream.buf_offset_p;
 	} else {
 		size = op->u.async.size;
-		req_start = (uint64_t)op->u.async.file_offset;
-		dst_base = (uint8_t *)op->buf_base + op->u.async.buf_offset;
+		p->req_start = (uint64_t)op->u.async.file_offset;
+		p->dst_base = (uint8_t *)op->buf_base + op->u.async.buf_offset;
 	}
-	if (!opends_aisio_range_registered(w->drv, dst_base, size)) {
+	if (!opends_aisio_range_registered(d, p->dst_base, size)) {
 		op->err = OPENDS_MEMORY_NOT_REGISTERED;
 		return;
 	}
-	if (size > UINT64_MAX - req_start) {
+	if (size > UINT64_MAX - p->req_start) {
 		op->err = OPENDS_INVALID_VALUE;
 		return;
 	}
+	p->req_end = p->req_start + size;
 	if (op->is_write ? !op->h->writable : !op->h->readable) {
 		op->err = OPENDS_INVALID_FILE_OPEN_FLAG;
 		return;
 	}
-	if (op->is_write && !raw_write_allowed(d, dst_base, size, req_start)) {
+	if (op->is_write &&
+	    !raw_write_allowed(d, p->dst_base, size, p->req_start)) {
 		op->err = OPENDS_INVALID_VALUE;
 		return;
 	}
-	if (!op->is_write && needs_kernel_read(d, dst_base, size, req_start)) {
+	if (!op->is_write &&
+	    needs_kernel_read(d, p->dst_base, size, p->req_start)) {
 		/* a raw handle has no kernel read path */
 		if (d->cfg.assume_aligned_only || op->mode == FILE_OP_STREAM ||
 		    op->h->raw) {
 			op->err = OPENDS_INVALID_VALUE;
 			return;
 		}
-		if (w->kread.broken) {
-			op->err = OPENDS_DEVICE_DRIVER_ERROR;
-			return;
-		}
-		if (w->kread.op) {
-			/* the buffer is in use: stay pending */
-			__atomic_store_n(&op->state, FILE_OP_PENDING,
-			                 __ATOMIC_RELEASE);
-			return;
-		}
-		opends_kernel_read_start(w, op, dst_base, size, req_start);
+		/* read by the kernel: no commands, so not admitted */
+		p->kernel = true;
 		return;
 	}
-	uint64_t req_end = req_start + size;
 
-	/* A raw handle is one extent spanning the namespace. */
-	struct opends_extent raw_ext = {0, 0, d->ns_nbytes, 0};
-	struct opends_extent *extents = &raw_ext;
-	uint32_t extent_count = 1;
-	int frc = 0;
-
-	if (!op->h->raw) {
+	if (op->h->raw) {
+		/* A raw handle is one extent spanning the namespace. */
+		p->raw = (struct opends_extent){0, 0, d->ns_nbytes, 0};
+		p->extents = &p->raw;
+		p->extent_count = 1;
+	} else {
 		op->wr_seen =
 		        __atomic_load_n(&op->h->wr_started, __ATOMIC_ACQUIRE);
 		op->wr_busy = __atomic_load_n(&op->h->wr_done,
 		                              __ATOMIC_ACQUIRE) != op->wr_seen;
-		frc = lease_extents(d, op->h, &extents, &extent_count);
+		err = lease_extents(d, op->h, &p->extents, &p->extent_count);
 	}
-	if (frc == -EAGAIN && lease_wait(d, op)) {
-		__atomic_store_n(&op->state, FILE_OP_PENDING, __ATOMIC_RELEASE);
+	if (err == -EAGAIN && lease_wait(d, op)) {
+		/* the old map is being recalled: plan again on a later pass */
+		op->planned = false;
 		return;
 	}
 	op->lease_wait_ns = 0;
-	if (frc < 0) {
+	if (err < 0) {
 		op->err = OPENDS_FS_SETUP_ERROR;
 		return;
 	}
 	op->held = !op->h->raw;
 
+	for (uint32_t i = 0; i < p->extent_count; i++) {
+		const struct opends_extent *e = &p->extents[i];
+		uint64_t ext_start = e->file_offset;
+		uint64_t span_start = max_u64(p->req_start, ext_start);
+		uint64_t span_end =
+		        XNVME_MIN_U64(p->req_end, ext_start + e->length);
+
+		if (ext_start >= p->req_end) {
+			break;
+		}
+		/* an unwritten extent is filled, not read */
+		if (span_start >= span_end ||
+		    (e->flag & XAL_EXTENT_UNWRITTEN)) {
+			continue;
+		}
+		if (!p->spans) {
+			p->first_lba = e->slba + ((span_start - ext_start) >>
+			                          d->lba_shift);
+		}
+		p->end_lba = e->slba + ((span_end - ext_start + lba_mask) >>
+		                        d->lba_shift);
+		p->spans++;
+	}
+}
+
+/* Whether the drive should take this read now. A read of several commands
+ * that starts away from where the last one ended is slow while other commands
+ * are in flight, so it waits until no admitted read has any. The oldest
+ * refused read goes first and holds back younger ones. At queue depth 1 no
+ * read waits: a read alone has one command in flight then. */
+static bool
+admit_read(struct driver *d, struct file_op *op)
+{
+	const struct io_plan *p = &op->plan;
+	bool one_cmd = p->spans == 1 && p->end_lba - p->first_lba <=
+	                                        d->mdts_nbytes >> d->lba_shift;
+	bool continues;
+	bool admit;
+
+	if (d->cfg.queue_depth == 1) {
+		return true;
+	}
+
+	pthread_mutex_lock(&d->admit_lock);
+	/* a read that starts inside an LBA shares it with the last one */
+	continues =
+	        p->first_lba == d->next_lba || p->first_lba + 1 == d->next_lba;
+	if (d->active_reads == 0) {
+		admit = op->ticket <= d->waiting_ticket;
+	} else {
+		admit = (one_cmd || continues) &&
+		        op->ticket < d->waiting_ticket;
+	}
+	if (admit) {
+		op->admitted = true;
+		d->active_reads++;
+		d->next_lba = p->end_lba;
+		if (d->waiting_ticket == op->ticket) {
+			d->waiting_ticket = NO_WAITER;
+		}
+	} else if (op->ticket < d->waiting_ticket) {
+		d->waiting_ticket = op->ticket;
+	}
+	pthread_mutex_unlock(&d->admit_lock);
+
+	return admit;
+}
+
+static void
+retire_read(struct driver *d, struct file_op *op)
+{
+	if (!op->admitted) {
+		return;
+	}
+	op->admitted = false;
+	pthread_mutex_lock(&d->admit_lock);
+	d->active_reads--;
+	pthread_mutex_unlock(&d->admit_lock);
+}
+
+static void
+submit_io_op(struct io_worker *w, struct file_op *op)
+{
+	struct driver *d = w->drv;
+	struct io_plan *p = &op->plan;
+	uint64_t req_start = p->req_start;
+	uint64_t req_end = p->req_end;
+	uint8_t *dst_base = p->dst_base;
+	struct opends_extent *extents = p->extents;
+	uint32_t extent_count = p->extent_count;
 	uint32_t lba_shift = d->lba_shift;
 	uint32_t lba_mask = d->lba_size - 1;
 	uint64_t covered = req_start;
 	uint64_t file_end;
 	struct stat st;
+	int err;
 
 	for (uint32_t i = 0; i < extent_count; i++) {
 		const struct opends_extent *e = &extents[i];
@@ -887,8 +977,8 @@ start_io_op(struct io_worker *w, struct file_op *op)
 		size_t remaining = span_end - span_start;
 
 		if (e->flag & XAL_EXTENT_UNWRITTEN) {
-			frc = zero_fill(w, op, abs_dst, remaining);
-			if (frc < 0) {
+			err = zero_fill(w, op, abs_dst, remaining);
+			if (err < 0) {
 				goto out;
 			}
 			continue;
@@ -942,8 +1032,9 @@ start_io_op(struct io_worker *w, struct file_op *op)
 		}
 	}
 out:
-	if (extents != &raw_ext)
+	if (extents != &p->raw)
 		free(extents);
+	p->extents = NULL;
 }
 
 static void
@@ -1035,22 +1126,63 @@ write_is_staged(bool is_write, const struct registered_file *h)
 	return is_write && !h->raw;
 }
 
-/* Start a PENDING op. Returns true when it has to stay pending. */
+/* Start a PENDING op. Returns true when it has to stay pending: a write
+ * that waits for a buffer, or a read that waits for its map, for the kernel
+ * read buffer or to be admitted. */
 static bool
 dispatch_pending(struct io_worker *w, struct file_op *op)
 {
+	struct driver *d = w->drv;
+	bool behind;
+
 	if (write_is_staged(op->is_write, op->h)) {
 		return opends_dispatch_write(w, op);
 	}
-	op->chunks_remaining = 0;
-	op->bounces_outstanding = 0;
-	op->bytes_acc = 0;
-	op->err = 0;
-	op->n_bounces = 0;
-	op->fill = false;
-	op->held = false;
+	if (!op->planned && !op->is_write) {
+		/* behind the waiting read it waits its turn: no lease yet */
+		pthread_mutex_lock(&d->admit_lock);
+		behind = op->ticket > d->waiting_ticket;
+		pthread_mutex_unlock(&d->admit_lock);
+		if (behind) {
+			return true;
+		}
+	}
+	if (!op->planned) {
+		op->chunks_remaining = 0;
+		op->bounces_outstanding = 0;
+		op->bytes_acc = 0;
+		op->err = 0;
+		op->n_bounces = 0;
+		op->fill = false;
+		op->held = false;
+		op->planned = true;
+		plan_io_op(w, op);
+		if (!op->planned) {
+			return true;
+		}
+	}
+	if (!op->err && op->plan.kernel) {
+		if (w->kread.broken) {
+			op->err = OPENDS_DEVICE_DRIVER_ERROR;
+		} else if (w->kread.op) {
+			/* the buffer is in use: stay pending */
+			return true;
+		}
+	}
+	if (!op->err && !op->is_write && op->plan.spans && !admit_read(d, op)) {
+		return true;
+	}
 	__atomic_store_n(&op->state, FILE_OP_IN_FLIGHT, __ATOMIC_RELEASE);
-	start_io_op(w, op);
+	if (op->err) {
+		return false;
+	}
+	if (op->plan.kernel) {
+		opends_kernel_read_start(w, op, op->plan.dst_base,
+		                         op->plan.req_end - op->plan.req_start,
+		                         op->plan.req_start);
+	} else {
+		submit_io_op(w, op);
+	}
 	return false;
 }
 
@@ -1067,20 +1199,22 @@ reap_in_flight(struct io_worker *w, struct file_op *op)
 	if (op->chunks_remaining || op->bounces_outstanding) {
 		return;
 	}
-	/* the fill needs no extents, and it may wait for a stream */
+	/* the fill needs no extents or drive, and may wait for a stream */
 	release_extents(op);
+	retire_read(w->drv, op);
 	if (fill_landed(w, op)) {
 		complete_read_op(op);
 	}
 }
 
 /* Service a PENDING stream op: dispatch it once its stream has reached it,
- * otherwise leave it for a later pass. Returns true while still gated. A
- * read, and a write that stages nothing, publish 2*seq on the gate on
- * arrival; a staged write has reached the stream when its first round has
- * landed. The gate is a free-running counter (an arrival publish and this
- * thread's release each tick it), so compare with serial/cyclic arithmetic
- * to match the device-side GEQ wait, keeping the sequence wrap-safe. */
+ * otherwise leave it for a later pass. Returns true while it is still gated
+ * or has to stay pending. A read, and a write that stages nothing, publish
+ * 2*seq on the gate on arrival; a staged write has reached the stream when
+ * its first round has landed. The gate is a free-running counter (an arrival
+ * publish and this thread's release each tick it), so compare with
+ * serial/cyclic arithmetic to match the device-side GEQ wait, keeping the
+ * sequence wrap-safe. */
 static bool
 poll_stream_pending(struct io_worker *w, struct file_op *op)
 {
@@ -1486,11 +1620,14 @@ opends_driver_open(void)
 	pthread_mutex_init(&d->alloc_lock, NULL);
 	pthread_mutex_init(&d->write_buf_lock, NULL);
 	pthread_mutex_init(&d->attach_lock, NULL);
+	pthread_mutex_init(&d->admit_lock, NULL);
+	d->waiting_ticket = NO_WAITER;
 
 	int rc = 0;
 	if (!d->cfg.raw_block_enabled)
 		rc = xal_attach(d);
 	if (rc < 0) {
+		pthread_mutex_destroy(&d->admit_lock);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1506,6 +1643,7 @@ opends_driver_open(void)
 	if (orc < 0) {
 		if (d->xal)
 			xal_close(d->xal);
+		pthread_mutex_destroy(&d->admit_lock);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1521,6 +1659,7 @@ opends_driver_open(void)
 		xnvme_dev_close(d->xdev);
 		if (d->xal)
 			xal_close(d->xal);
+		pthread_mutex_destroy(&d->admit_lock);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1558,6 +1697,7 @@ opends_driver_close(void)
 	if (drv->xal)
 		xal_close(drv->xal);
 
+	pthread_mutex_destroy(&drv->admit_lock);
 	pthread_mutex_destroy(&drv->attach_lock);
 	pthread_mutex_destroy(&drv->write_buf_lock);
 	pthread_mutex_destroy(&drv->alloc_lock);
@@ -1894,6 +2034,9 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 	op->u.async.file_offset = file_offset;
 	op->u.async.buf_offset = buf_offset;
 	op->u.async.future = future;
+	op->ticket = d->next_ticket++;
+	op->planned = false;
+	op->admitted = false;
 	__atomic_store_n(&op->state, FILE_OP_PENDING, __ATOMIC_RELEASE);
 	__atomic_store_n(&w->queue_head, head + 1, __ATOMIC_RELEASE);
 	pthread_mutex_unlock(&d->submit_lock);
@@ -2054,6 +2197,9 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 			opends_write_geometry(d, &op->wr);
 		}
 	}
+	op->ticket = d->next_ticket++;
+	op->planned = false;
+	op->admitted = false;
 
 	/* Order the I/O thread against the user's stream through a per-stream
 	 * gate word (strictly monotonic, two phases per op): the submitter
