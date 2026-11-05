@@ -11,9 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MIB ((size_t)1024 * 1024)
+#define STUCK_MS 20000
 
 /* The file tasks/test.yaml prepares: 1 MiB of data, a hole of 1 MiB, 1 MiB of
  * data, and a hole of 2 MiB up to the end. */
@@ -91,6 +93,97 @@ out:
 	return failed;
 }
 
+static void
+plug_cb(void *arg)
+{
+	struct timespec nap = {0, 1000000};
+	int *pulled = arg;
+
+	while (!__atomic_load_n(pulled, __ATOMIC_ACQUIRE)) {
+		nanosleep(&nap, NULL);
+	}
+}
+
+/* A read with a hole is on the drive when a stream read arrives. The fill of
+ * the first waits for the stream, and the stream waits for the second, which
+ * is two extents and so not one command: neither may wait for the other. */
+static int
+fill_behind_stream_read(struct aisio_homi *a, void *gpu,
+                        const unsigned char *want, unsigned char *got)
+{
+	struct timespec nap = {0, 1000000};
+	opends_async_future_t fut = {0};
+	CUstream stream = NULL;
+	size_t ssize = 3 * MIB;
+	ssize_t sread = 0;
+	off_t sboff = MIB;
+	off_t soff = 0;
+	static int pulled;
+	opends_error_t err;
+	int failed = 1;
+	ssize_t n;
+
+	if (cuStreamCreate(&stream, CU_STREAM_DEFAULT) != CUDA_SUCCESS ||
+	    opends_stream_register(stream, 0).err != OPENDS_SUCCESS) {
+		fprintf(stderr, "[fill behind a stream read] no stream\n");
+		return 1;
+	}
+	__atomic_store_n(&pulled, 0, __ATOMIC_RELEASE);
+	if (cuLaunchHostFunc(stream, plug_cb, &pulled) != CUDA_SUCCESS) {
+		fprintf(stderr, "[fill behind a stream read] no plug\n");
+		goto out;
+	}
+	err = opends_stream_read(a->fh, gpu, &ssize, &soff, &sboff, &sread,
+	                         stream);
+	if (err.err == OPENDS_SUCCESS) {
+		err = opends_async_read(a->fh, gpu, MIB, MIB / 2, 0, &fut);
+	}
+	if (err.err != OPENDS_SUCCESS) {
+		fprintf(stderr, "[fill behind a stream read] submit: %s\n",
+		        opends_op_status_error(err.err));
+		__atomic_store_n(&pulled, 1, __ATOMIC_RELEASE);
+		cuStreamSynchronize(stream);
+		goto out;
+	}
+	/* the read reaches the drive before the stream read arrives */
+	for (int ms = 0; ms < 100; ms++) {
+		nanosleep(&nap, NULL);
+	}
+	__atomic_store_n(&pulled, 1, __ATOMIC_RELEASE);
+	for (int ms = 0; ms < STUCK_MS; ms++) {
+		if (__atomic_load_n(&fut.done, __ATOMIC_ACQUIRE)) {
+			break;
+		}
+		nanosleep(&nap, NULL);
+	}
+	if (!__atomic_load_n(&fut.done, __ATOMIC_ACQUIRE)) {
+		fprintf(stderr, "[fill behind a stream read] the read and "
+		                "the stream read wait for each other\n");
+		/* nothing can be torn down with both in flight */
+		_exit(1);
+	}
+	n = opends_async_await(&fut);
+	cuStreamSynchronize(stream);
+	cuda_buf_to_host(got, gpu, MIB);
+	if (n != (ssize_t)MIB || memcmp(got, want + MIB / 2, MIB)) {
+		fprintf(stderr, "[fill behind a stream read] read: %zd\n", n);
+		goto out;
+	}
+	if (sread != -(ssize_t)OPENDS_INVALID_VALUE) {
+		fprintf(stderr,
+		        "[fill behind a stream read] stream read: %zd, "
+		        "expected %zd\n",
+		        sread, -(ssize_t)OPENDS_INVALID_VALUE);
+		goto out;
+	}
+	fprintf(stderr, "[fill behind a stream read] ok\n");
+	failed = 0;
+out:
+	opends_stream_deregister(stream);
+	cuStreamDestroy(stream);
+	return failed;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -159,6 +252,7 @@ main(int argc, char **argv)
 	}
 
 	failed += stream_read_of_hole(&a, gpu, want, got);
+	failed += fill_behind_stream_read(&a, gpu, want, got);
 
 	opends_free(gpu);
 	free(want);

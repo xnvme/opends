@@ -18,6 +18,7 @@
  *   mixed_load         rounds of reads with writes in flight, one handle
  *   direct_write       the application writes through the descriptor
  *   writer_holds       a read waits for a writer, but not for ever
+ *   queued_reads       a writer does not wait for a queue of reads
  *   other_filesystem   a file off the mount is refused
  *
  * pagecache, delalloc and unwritten pass when OpenDS returns what an
@@ -1014,6 +1015,83 @@ out:
 	return out;
 }
 
+#define QUEUED_READS 64
+#define QUEUED_READ_SIZE (256 * MIB)
+
+/* Reads that start away from each other queue up for the drive. A writer
+ * elsewhere waits for the reads that hold the lease: the one on the drive and
+ * the next in line of each I/O thread, not the queue behind them. */
+static enum outcome
+case_queued_reads(const char *dir)
+{
+	const char *path = case_path(dir, "queued_reads");
+	static opends_async_future_t rf[QUEUED_READS];
+	struct holder h = {.path = path};
+	enum outcome out = BROKEN;
+	double t0, t_open, t_reads;
+	opends_op_error_t st;
+	opends_handle_t fh;
+	opends_error_t oerr;
+	void *big = NULL;
+	pthread_t thread;
+	int queued = 0;
+	int bad = 0;
+	off_t off;
+	int err;
+	int fd;
+
+	err = write_direct(path, BIG_FILE, 0x58);
+	if (err < 0) {
+		goto out;
+	}
+	big = cuda_register_acquire(QUEUED_READ_SIZE);
+	if (!big) {
+		goto out;
+	}
+	st = register_file(path, &fd, &fh);
+	if (st != OPENDS_SUCCESS) {
+		goto out;
+	}
+
+	t0 = now_s();
+	for (queued = 0; queued < QUEUED_READS; queued++) {
+		off = (off_t)(queued % 2 * 2 * QUEUED_READ_SIZE);
+		oerr = opends_async_read(fh, big, QUEUED_READ_SIZE, off, 0,
+		                         &rf[queued]);
+		if (oerr.err != OPENDS_SUCCESS) {
+			break;
+		}
+	}
+	/* the first reads are on the drive by then */
+	usleep(WRITER_AFTER_US);
+	err = pthread_create(&thread, NULL, holder_thread, &h);
+	if (err == 0) {
+		while (!__atomic_load_n(&h.open, __ATOMIC_ACQUIRE)) {
+			usleep(100);
+		}
+	}
+	t_open = now_s();
+	for (int i = 0; i < queued; i++) {
+		bad += await_read(&rf[i]) != (ssize_t)QUEUED_READ_SIZE;
+	}
+	t_reads = now_s();
+	if (err == 0) {
+		pthread_join(thread, NULL);
+	}
+	fprintf(stderr,
+	        "  %d of %d queued reads failed, the last done at +%.3f s; "
+	        "the writer's open returned at +%.3f s\n",
+	        bad, queued, t_reads - t0, t_open - t0);
+	if (err == 0 && !h.err && queued == QUEUED_READS) {
+		out = !bad && t_open - t0 < (t_reads - t0) / 8 ? PASS : FAIL;
+	}
+	deregister_file(fd, fh);
+out:
+	cuda_register_release(big);
+	unlink(path);
+	return out;
+}
+
 /* A file that is not on the driver's file system is refused. */
 static enum outcome
 case_other_filesystem(const char *dir)
@@ -1056,6 +1134,7 @@ main(int argc, char **argv)
 	        {"mixed_load", case_mixed_load},
 	        {"direct_write", case_direct_write},
 	        {"writer_holds", case_writer_holds},
+	        {"queued_reads", case_queued_reads},
 	        {"other_filesystem", case_other_filesystem},
 	};
 	size_t ncases = sizeof(cases) / sizeof(cases[0]);
