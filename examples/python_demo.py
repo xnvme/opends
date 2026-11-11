@@ -3,11 +3,9 @@
 """Read one file through every OpenDS API mode from Python, into GPU memory.
 
 Reads the first 32 KiB of a file on the OpenDS mount with the sync, async,
-stream and batch families and checks every byte against a kernel read. The
-file must have existed when xal-server indexed the mount; see the README on
-writes.
+stream and batch families and checks every byte against a kernel read.
 
-    OPENDS_XAL_SHM=/xal_dev0 OPENDS_HOMI_MNT=/mnt/datasets \\
+    OPENDS_HOMI_MNT=/mnt/datasets \\
         python3 examples/python_demo.py <file-on-opends-mount>
 """
 

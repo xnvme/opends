@@ -6,8 +6,7 @@ doc: |
   Loads one GGUF model with llama-completion in each of llama.cpp's load
   modes and records the process's wall time and llama.cpp's own load time.
   dio, none and mmap run while the kernel nvme driver owns the drive, opends
-  runs on the HOMI stack, where the index name is the one homi_stack_up.sh
-  starts xal-server with and the small device heap leaves the VRAM to
+  runs on the HOMI stack, where the small device heap leaves the VRAM to
   llama.cpp. See README.md beside this file.
 
   Prerequisites: scripts/setup_deps.py and scripts/build.py have run, and the
@@ -71,7 +70,7 @@ steps:
   - name: load_opends
     run: |
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
-        OPENDS_XAL_SHM=/xal_dev0 OPENDS_HOMI_MNT='{{ config.test.mount_point }}' OPENDS_AISIO_DEVICE_HEAP_MB=64 '{{ config.test.repo_path }}/benchmarks/model-load-llama-cpp/steps/load.sh' '{{ config.deps.build_root }}/llama-cpp-build/bin/llama-completion' '{{ config.test.mount_point }}/opends_tests/{{ config.llama_cpp.model.name }}' opends 5
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' OPENDS_AISIO_DEVICE_HEAP_MB=64 '{{ config.test.repo_path }}/benchmarks/model-load-llama-cpp/steps/load.sh' '{{ config.deps.build_root }}/llama-cpp-build/bin/llama-completion' '{{ config.test.mount_point }}/opends_tests/{{ config.llama_cpp.model.name }}' opends 5
 
   - name: unstage_model
     run: |
