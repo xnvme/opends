@@ -29,8 +29,7 @@ the data has arrived, so a time holds the request to the server and the I/O.
 128 requests fill half the slab, so nothing is evicted.
 
 Both slabs come from `fallocate`. LMCache makes the slab of the `cufile` leg.
-The run makes the slab of the `opends` leg before the stack comes up, because
-xal-server takes the extents of the files when it starts.
+The run makes the slab of the `opends` leg before the stack comes up.
 
 ## Run it
 

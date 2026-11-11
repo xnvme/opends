@@ -8,8 +8,8 @@ back through the kernel. Skips unless OPENDS_BACKEND is aisio,
 OPENDS_HOMI_MNT names the mount and the CUDA libraries load. Runs under
 pytest or on its own, which needs no pytest on the target:
 
-    OPENDS_BACKEND=aisio OPENDS_XAL_SHM=/xal_dev0 \\
-        OPENDS_HOMI_MNT=/mnt/datasets PYTHONPATH=. python3 tests/test_aisio_cuda.py
+    OPENDS_BACKEND=aisio OPENDS_HOMI_MNT=/mnt/datasets \\
+        PYTHONPATH=. python3 tests/test_aisio_cuda.py
 """
 
 import ctypes
@@ -369,8 +369,7 @@ def check_write_roundtrip(cuda, size):
                     opends.deregister_stream(stream)
                     cuda.rt.cudaStreamDestroy(stream)
             assert os.fstat(f.fileno()).st_size == size
-        # Through the kernel: the index does not follow writes, so a read
-        # through OpenDS of what was just written is undefined (README).
+        # Through the kernel, which says what the writes left in the file.
         fd = os.open(SCRATCH, os.O_RDONLY | os.O_DIRECT)
         try:
             host = mmap.mmap(-1, size)
