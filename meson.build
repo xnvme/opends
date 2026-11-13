@@ -83,6 +83,10 @@ accel_kernel_lang = 'cuda'
 # toolkit, so the first kernel launch fails with CUDA error 222.
 accel_kernel_args = ['-arch=native']
 accel_sys_inc_dirs = []
+accel_c_args = []
+accel_kernel_src = []
+accel_kernel_objs = []
+accel_lib_kwargs = {}
 
 if accel_backend == 'cuda'
   cuda_drv_dep = cc.find_library('cuda',
@@ -110,10 +114,40 @@ if accel_backend == 'cuda'
   have_cuda_h = accel_sys_inc_dirs.length() > 0 or cc.has_header('cuda.h')
 
   accel_deps = [cuda_dep, cuda_drv_dep]
-  accel_kernel_src = 'src/accel/opends_bounce_kernel_cuda.cu'
+  accel_kernel_src = ['src/accel/opends_bounce_kernel_cuda.cu']
+  accel_lib_kwargs = {'cuda_args' : accel_kernel_args}
   accel_runtime_found = cuda_dep.found() and cuda_drv_dep.found() and have_cuda_h
+elif accel_backend == 'rocm'
+  # ROCm ships HIP under /opt/rocm, and Ubuntu's packages put it on the
+  # system paths. The runtime API header serves C with the platform set.
+  hipcc = find_program('hipcc', dirs : ['/opt/rocm/bin'], required : false)
+  hip_dep = cc.find_library('amdhip64', dirs : ['/opt/rocm/lib'], required : false)
+  accel_c_args = ['-D__HIP_PLATFORM_AMD__']
+  foreach p : ['/opt/rocm/include']
+    if accel_sys_inc_dirs.length() == 0 and \
+        run_command('test', '-f', p / 'hip/hip_runtime_api.h', check : false).returncode() == 0
+      accel_sys_inc_dirs += p
+    endif
+  endforeach
+  have_hip_h = accel_sys_inc_dirs.length() > 0 or \
+      cc.has_header('hip/hip_runtime_api.h', args : accel_c_args)
+
+  # Meson has no HIP language: hipcc compiles the kernel TU into an object
+  # that links like any other source.
+  if hipcc.found()
+    accel_kernel_objs = [custom_target('opends_bounce_kernel_rocm',
+      input : 'src/accel/opends_bounce_kernel_rocm.hip',
+      output : 'opends_bounce_kernel_rocm.o',
+      command : [hipcc, '-O2', '-fPIC', '-fvisibility=hidden',
+        '--offload-arch=' + get_option('rocm_arch'),
+        '-I', meson.current_source_dir() / 'src' / 'accel',
+        '-c', '@INPUT@', '-o', '@OUTPUT@'],
+    )]
+  endif
+  accel_deps = [hip_dep]
+  accel_runtime_found = hipcc.found() and hip_dep.found() and have_hip_h
 else
-  error('accel_backend=@0@ has no opends_accel implementation; only cuda is wired up (see docs/vendor-port.md).'.format(accel_backend))
+  error('accel_backend=@0@ has no opends_accel implementation (see docs/vendor-port.md).'.format(accel_backend))
 endif
 
 accel_inc = []
@@ -126,8 +160,11 @@ aisio_enabled = xnvme_dep.found() and accel_runtime_found and xal_dep.found()
 if aisio_enabled
   # The backend links device code compiled from
   # src/accel/opends_bounce_kernel_cuda.cu. Adding its language only here
-  # keeps a build without aisio free of nvcc.
-  add_languages(accel_kernel_lang, required : true, native : false)
+  # keeps a build without aisio free of nvcc. HIP has no meson language; its
+  # kernel TU comes as an object.
+  if accel_backend == 'cuda'
+    add_languages(accel_kernel_lang, required : true, native : false)
+  endif
 
   aisio_inc_dirs = [opends_inc, opends_internal_inc] + accel_inc
 
@@ -140,10 +177,12 @@ if aisio_enabled
     'src/opends_batch_async.c',
     accel_src,
     accel_kernel_src,
+    accel_kernel_objs,
     include_directories : aisio_inc_dirs,
     dependencies : [xnvme_dep, xal_dep] + accel_deps,
-    cuda_args : accel_kernel_args,
+    c_args : accel_c_args,
     gnu_symbol_visibility : 'hidden',
+    kwargs : accel_lib_kwargs,
     install : true,
   )
 
