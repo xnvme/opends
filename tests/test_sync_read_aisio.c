@@ -122,43 +122,39 @@ main(int argc, char **argv)
 			close(cfd);
 	}
 
-	/* A handle outlives the driver. In raw block mode the reopened driver
-	 * has no extent index until a regular file is registered: a read
-	 * through the kept handle fails before that and works after it. */
 	opends_driver_close();
+	a.fh = NULL;
+	long left = opends_use_count();
 	opends_error_t err = opends_driver_open();
+
+	fprintf(stderr, "%s: the driver close deregisters every handle\n",
+	        left == 0 ? "PASS" : "FAIL");
+	failed += left != 0;
 	if (err.err != OPENDS_SUCCESS) {
 		fprintf(stderr, "FAIL: driver reopen: %s\n",
 		        opends_op_status_error(err.err));
 		failed++;
 	} else {
 		void *buf = cuda_alloc_acquire(PAGE);
-		int bad = !buf;
-		if (buf && raw_mode) {
-			int fd2 = open(argv[1], O_RDONLY | O_DIRECT);
-			opends_handle_t fh2 = NULL;
+		int fd2 = open(argv[1], O_RDONLY | O_DIRECT);
+		opends_handle_t fh2 = NULL;
+		struct test_env env_again = env_alloc;
+		bool again =
+		        buf && fd2 >= 0 &&
+		        opends_handle_register(&fh2, fd2).err == OPENDS_SUCCESS;
 
-			bad = opends_sync_read(a.fh, buf, PAGE, 0, 0) !=
-			              -(ssize_t)OPENDS_FS_SETUP_ERROR ||
-			      fd2 < 0 ||
-			      opends_handle_register(&fh2, fd2).err !=
-			              OPENDS_SUCCESS;
-			fprintf(stderr,
-			        "%s: no index after a driver reopen until a "
-			        "file is registered\n",
-			        bad ? "FAIL" : "PASS");
-			if (fh2)
-				opends_handle_deregister(fh2);
-			if (fd2 >= 0)
-				close(fd2);
-		}
-		bad = bad || verify_read(&env_alloc, buf, PAGE, PAGE, 0, 0,
-		                         "read after driver reopen");
+		env_again.fh = fh2;
+		again = again && !verify_read(&env_again, buf, PAGE, PAGE, 0, 0,
+		                              "read after driver reopen");
 		fprintf(stderr,
-		        "%s: read through a handle kept across a "
-		        "driver reopen\n",
-		        bad ? "FAIL" : "PASS");
-		failed += bad;
+		        "%s: read through a handle registered after a driver "
+		        "reopen\n",
+		        again ? "PASS" : "FAIL");
+		failed += !again;
+		if (fh2)
+			opends_handle_deregister(fh2);
+		if (fd2 >= 0)
+			close(fd2);
 		if (buf)
 			cuda_alloc_release(buf);
 	}
