@@ -314,9 +314,7 @@ work: sync, async, stream and batch.
 In this mode the driver opens without an index and attaches to it when the
 first regular file is registered, with the wait and the error the open has
 otherwise; a failed attach is final until the driver is closed and opened
-again. A read that needs the index, through a file handle kept across
-`opends_driver_close()` and `opends_driver_open()`, fails with
-`OPENDS_FS_SETUP_ERROR` until a regular file is registered again.
+again.
 
 A raw handle needs no index, so the stack for raw block mode is
 `xnvme homi serve` alone: no qublk, no file system and no xal-server. This is

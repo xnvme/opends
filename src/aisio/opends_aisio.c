@@ -1528,6 +1528,9 @@ opends_driver_close(void)
 	drv->buf_count = 0;
 	runs_clear(drv);
 
+	while (drv->handles) {
+		opends_handle_deregister(drv->handles);
+	}
 	if (drv->xdev)
 		xnvme_dev_close(drv->xdev);
 	if (drv->xal)
@@ -1646,6 +1649,15 @@ opends_handle_register(opends_handle_t *fh, int fd)
 	h->writable = (oflags & O_ACCMODE) != O_RDONLY;
 	h->raw = raw;
 
+	pthread_mutex_lock(&drv->reg_lock);
+	h->next = drv->handles;
+	h->prevp = &drv->handles;
+	if (h->next) {
+		h->next->prevp = &h->next;
+	}
+	drv->handles = h;
+	pthread_mutex_unlock(&drv->reg_lock);
+
 	*fh = h;
 	__atomic_fetch_add(&use_count, 1, __ATOMIC_RELAXED);
 	return opends_ok();
@@ -1654,9 +1666,18 @@ opends_handle_register(opends_handle_t *fh, int fd)
 void
 opends_handle_deregister(opends_handle_t fh)
 {
-	if (!fh)
+	struct registered_file *h = fh;
+
+	if (!h || !drv) {
 		return;
-	free(fh);
+	}
+	pthread_mutex_lock(&drv->reg_lock);
+	*h->prevp = h->next;
+	if (h->next) {
+		h->next->prevp = h->prevp;
+	}
+	pthread_mutex_unlock(&drv->reg_lock);
+	free(h);
 	__atomic_fetch_sub(&use_count, 1, __ATOMIC_RELAXED);
 }
 

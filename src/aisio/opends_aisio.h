@@ -84,6 +84,8 @@ struct registered_file {
 	bool readable;
 	bool writable;
 	bool raw;
+	struct registered_file *next;
+	struct registered_file **prevp;
 };
 
 struct opends_stream {
@@ -255,6 +257,8 @@ struct driver {
 	int write_buf_count;
 	int write_buf_live; /* made or being made, not kept out of the pool */
 	pthread_mutex_t write_buf_lock;
+
+	struct registered_file *handles; /* under reg_lock */
 
 	struct io_worker *workers;
 	uint32_t rr_next;
