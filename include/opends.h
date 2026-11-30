@@ -19,10 +19,10 @@
  *     not supported.
  *
  *   - Buffer registration (cuFileBufRegister/Deregister) is offered
- *     alongside backend-owned allocation via opends_alloc/opends_free.
+ *     alongside backend-owned allocation via opends_mem_alloc/opends_free.
  *     Callers may allocate their own memory (e.g. cudaMalloc) and call
  *     opends_buf_register, or let the backend handle both with
- *     opends_alloc.
+ *     opends_mem_alloc.
  *
  * Error reporting:
  *
@@ -192,10 +192,32 @@ OPENDS_API void opends_handle_deregister(opends_handle_t fh);
 
 /*
  * Buffer allocation. Buffers used for I/O must be either allocated
- * through opends_alloc or registered with opends_buf_register so the
- * backend can set up DMA mappings.
+ * through opends_mem_alloc, or registered with opends_buf_register so
+ * the backend can set up DMA mappings.
+ *
+ * A buffer lives in one memory, either the memory of a GPU or CPU memory
+ * that the storage device can DMA to. The memory is selected at
+ * opends_mem_alloc by mem_kind, and ordinal is the index within that
+ * kind, which is the GPU for GPU memory and the NUMA node for CPU memory.
+ * No backend checks or binds the node yet, and CPU memory has ordinal 0
+ * only. The buffer is released with opends_free.
+ *
+ * Errors:
+ * - OPENDS_INVALID_VALUE: mem_kind or ordinal is malformed.
+ * - OPENDS_MEMORY_TYPE_INVALID: The backend does not serve the memory
+ *   kind.
+ * - OPENDS_DEVICE_NOT_FOUND: The GPU or NUMA node is not one the driver
+ *   serves.
+ * - OPENDS_INTERNAL_ERROR: That memory is exhausted.
  */
-OPENDS_API void *opends_alloc(size_t size);
+enum opends_mem_kind {
+	OPENDS_MEM_GPU = 0, /* a GPU's memory */
+	OPENDS_MEM_CPU = 1, /* CPU memory the storage device can DMA to */
+};
+
+OPENDS_API opends_error_t opends_mem_alloc(size_t size,
+                                           enum opends_mem_kind mem_kind,
+                                           int ordinal, void **out);
 OPENDS_API void opends_free(void *buf);
 
 /*
