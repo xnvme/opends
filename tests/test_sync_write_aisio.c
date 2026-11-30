@@ -321,8 +321,14 @@ main(int argc, char **argv)
 	        .stream = NULL,
 	        .submit_write = sync_submit_write,
 	        .mode_label = "sync",
+	        .buf_acquire = cuda_alloc_acquire,
+	        .buf_from_host = cuda_buf_from_host,
+	        .buf_to_host = cuda_buf_to_host,
+	        .buf_zero = cuda_buf_zero,
 	};
 	int failed = first + plain + run_write_homi_tests(&env);
+
+	failed += run_write_homi_tests_host(path, &env);
 
 	failed += write_behind_unaligned_write(&a);
 

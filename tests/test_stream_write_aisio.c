@@ -94,6 +94,10 @@ run_pass(struct aisio_homi *a, unsigned cu_flags, unsigned flags,
 	        .fd = a->fd,
 	        .submit_write = stream_submit_write,
 	        .mode_label = label,
+	        .buf_acquire = cuda_alloc_acquire,
+	        .buf_from_host = cuda_buf_from_host,
+	        .buf_to_host = cuda_buf_to_host,
+	        .buf_zero = cuda_buf_zero,
 	};
 	CUstream stream;
 	int failed;
@@ -226,6 +230,10 @@ run_null_pass(struct aisio_homi *a, unsigned flags, const char *label)
 	        .stream = NULL,
 	        .submit_write = stream_submit_write,
 	        .mode_label = label,
+	        .buf_acquire = cuda_alloc_acquire,
+	        .buf_from_host = cuda_buf_from_host,
+	        .buf_to_host = cuda_buf_to_host,
+	        .buf_zero = cuda_buf_zero,
 	};
 	int failed;
 	int err;
