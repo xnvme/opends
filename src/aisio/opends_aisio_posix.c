@@ -576,7 +576,8 @@ opends_dispatch_write(struct io_worker *w, struct file_op *op)
 		wr->buf_offset = *op->u.stream.buf_offset_p;
 		wr->src = (const uint8_t *)op->buf_base + wr->buf_offset;
 		if (!op->err && wr->size &&
-		    !opends_aisio_range_registered(d, wr->src, wr->size)) {
+		    !opends_aisio_range_registered(d, wr->src, wr->size,
+		                                   w->hdl->kind)) {
 			op->err = OPENDS_MEMORY_NOT_REGISTERED;
 		}
 		if (!op->err) {
@@ -600,7 +601,8 @@ opends_dispatch_write(struct io_worker *w, struct file_op *op)
 			op->err = OPENDS_INVALID_VALUE;
 		}
 	} else if (wr->size) {
-		if (!opends_aisio_range_registered(d, wr->src, wr->size)) {
+		if (!opends_aisio_range_registered(d, wr->src, wr->size,
+		                                   w->hdl->kind)) {
 			op->err = OPENDS_MEMORY_NOT_REGISTERED;
 		} else if (!wr->buf) {
 			wr->buf = opends_write_buf_take(d);

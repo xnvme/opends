@@ -85,8 +85,16 @@ stub_stage_stream(opends_accel_devptr_t desc, opends_accel_devptr_t turn,
 	return 0;
 }
 
-static const struct opends_accel_ops stub_ops = {
+static bool
+stub_ptr_is_dev(const void *ptr)
+{
+	(void)ptr;
+	return true;
+}
+
+static struct opends_accel_ops stub_ops = {
         .load = stub_load,
+        .ptr_is_dev = stub_ptr_is_dev,
         .host_pin = stub_host_pin,
         .host_unpin = stub_host_unpin,
         .copy_to_dev_async = stub_copy_to_dev_async,
@@ -157,11 +165,76 @@ test_workers_per_drive(void)
 	err = read_cfg(&cfg, 1, "gpu0");
 	check(err < 0, "a key with no count refused");
 	err = read_cfg(&cfg, 1, "gpu0=0");
-	check(err < 0, "a GPU with no workers refused");
+	check(err < 0, "a row with no workers refused");
 	err = read_cfg(&cfg, 1, "gpux=1");
 	check(err < 0, "a malformed ordinal refused");
 	err = read_cfg(&cfg, 1, "disk=2");
 	check(err < 0, "an unknown key refused");
+}
+
+static void
+test_cpu_workers(void)
+{
+	struct aisio_config cfg;
+	int err;
+
+	err = read_cfg(&cfg, 2, NULL);
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_CPU] == 0 &&
+	              cfg.n_workers == 2,
+	      "CPU memory is off by default");
+	err = read_cfg(&cfg, 2, "gpu0=1,cpu0=2");
+	check(err == 0 && cfg.n_workers == 6,
+	      "gpu0=1,cpu0=2 on two devices: six workers");
+	err = read_cfg(&cfg, 1, "gpu0=3,cpu=1");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_CPU] == 1 &&
+	              cfg.n_workers == 4,
+	      "cpu alone is cpu0");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu0=0");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_CPU] == 0 &&
+	              cfg.n_workers == 2,
+	      "a count of zero gives the memory no workers");
+	err = read_cfg(&cfg, 1, "cpu0=2");
+	check(err < 0, "a row that does not name the GPU refused");
+	err = read_cfg(&cfg, 1, "gpu0=0,cpu0=0");
+	check(err < 0, "a row with no workers in both memories refused");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu1=2");
+	check(err < 0, "another node than cpu0 refused");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu0=16");
+	check(err == 0 && cfg.n_workers == 18, "16 CPU workers on a drive");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu0=17");
+	check(err < 0, "more than 16 CPU workers on a drive refused");
+}
+
+/* A driver without GPU workers reads no accelerator op, and ptr_is_dev is
+ * wanted only where both memories have workers. */
+static void
+test_cpu_only(void)
+{
+	struct opends_accel_ops saved = stub_ops;
+	struct aisio_config cfg;
+	int err;
+
+	err = read_cfg(&cfg, 2, "gpu0=0,cpu0=2");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_GPU] == 0 &&
+	              cfg.workers_per_drive[OPENDS_MEM_CPU] == 2 &&
+	              cfg.n_workers == 4,
+	      "gpu0=0,cpu0=2 on two devices: four CPU workers");
+	err = read_cfg(&cfg, 1, "gpu=0,cpu=1");
+	check(err == 0 && cfg.n_workers == 1, "gpu=0 names the GPU too");
+
+	memset(&stub_ops, 0, sizeof(stub_ops));
+	err = read_cfg(&cfg, 1, "gpu0=0,cpu0=2");
+	check(err == 0, "CPU workers alone need no accelerator op");
+	err = read_cfg(&cfg, 1, "gpu0=1");
+	check(err < 0, "GPU workers without their accelerator ops refused");
+
+	stub_ops = saved;
+	stub_ops.ptr_is_dev = NULL;
+	err = read_cfg(&cfg, 1, "gpu0=1,cpu0=2");
+	check(err < 0, "both memories without ptr_is_dev refused");
+	err = read_cfg(&cfg, 1, "gpu0=1");
+	check(err == 0, "GPU workers alone need no ptr_is_dev");
+	stub_ops = saved;
 }
 
 /* The mountpoint of device di out of the list as given; NULL unsets it. */
@@ -222,6 +295,8 @@ main(void)
 {
 	test_default();
 	test_workers_per_drive();
+	test_cpu_workers();
+	test_cpu_only();
 	test_mounts();
 
 	if (failures) {

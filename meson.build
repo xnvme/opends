@@ -135,6 +135,7 @@ if aisio_enabled
     'src/opends_common.c',
     'src/aisio/opends_aisio.c',
     'src/aisio/opends_aisio_posix.c',
+    'src/aisio/opends_aisio_cpu.c',
     'src/aisio/opends_aisio_config.c',
     'src/opends_sync_async.c',
     'src/opends_batch_async.c',

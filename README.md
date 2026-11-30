@@ -234,17 +234,44 @@ is the only place they are named.
   one count per memory. Each worker owns one NVMe queue on its drive.
 
   ```
-  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=1   # the default
-  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=2
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=1          # the default
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=4,cpu0=1
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=0,cpu0=2   # CPU memory only
   ```
 
-  `gpu0` is CUDA device 0, the ordinal the process sees. The second line
-  runs two workers per drive for GPU buffers, so four drives are eight
-  threads and eight queues. `gpu` alone names the GPU of the context that
-  is current at open, for launchers that share one environment across
-  ranks. Any other ordinal fails the open until multi-GPU is supported. A
-  dual-port drive is two controllers to the group and runs the row twice.
-  A count of 0 gives a memory no workers, and the GPU needs at least one.
+  `gpu0` is CUDA device 0, the ordinal the process sees, and `cpu0` is
+  CPU memory on NUMA node 0, the only node served for now. The second
+  line runs four workers per drive for GPU buffers and one for CPU
+  buffers, so four drives are twenty threads and twenty queues. `gpu`
+  alone names the GPU of the context that is current at open, for
+  launchers that share one environment across ranks. Any other ordinal
+  fails the open until multi-GPU is supported. A dual-port drive is two
+  controllers to the group and gets the workers twice.
+
+  A count is 0 to 16, and 0 gives a memory no workers. A row has to name
+  the GPU, so `cpu0=2` alone fails the open, and it has to give some
+  memory a worker. CPU memory is served only when `cpu0` has a count
+  above 0. With `gpu0=0` the driver serves CPU memory only: it opens no
+  GPU handle on the drives, makes no accelerator call and needs no CUDA
+  context. The ordinal of a GPU with no workers is not checked.
+
+  A buffer in CPU memory comes from `opends_mem_alloc` with
+  `OPENDS_MEM_CPU`, out of the hugepage heap the homi server shares
+  (`--host-heap-size`), or it is the caller's own, registered with
+  `opends_buf_register`. A driver that serves both memories asks the
+  accelerator whether a registered buffer is GPU memory. A driver that
+  serves one takes every buffer as that memory. The drives map the
+  caller's memory as it is: a drive behind an IOMMU takes whole pages,
+  and a drive on `uio_pci_generic` takes hugepages of the heap's size
+  only. Reads and raw writes go by DMA as with GPU memory. A write to a
+  file from CPU memory goes through the file system, also where one from
+  GPU memory goes by DMA, and without the staging a GPU source needs: in
+  place when the buffer address, the offset and the size are multiples of
+  4096 bytes, and through a copy otherwise. The stream calls
+  take GPU buffers only. `opends_stream_read` and `opends_stream_write`
+  return `OPENDS_MEMORY_TYPE_INVALID` for a buffer in CPU memory, and
+  `opends_stream_register` returns `OPENDS_IO_NOT_SUPPORTED` on a driver
+  without GPU workers.
 - `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 256. Above
   depth 1, a read of several commands that does not start where the last
   read on its drive ended waits until the reads before it are off that
