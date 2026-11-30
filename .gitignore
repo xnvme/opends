@@ -4,6 +4,8 @@ cijoe-archive/
 results/
 configs/transport.toml
 configs/test.toml
+# The checkout scripts/test_rocm.py boots its guest from
+xnvme-devenv/
 CLAUDE.md
 .claude/
 .vscode/

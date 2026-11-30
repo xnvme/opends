@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# The ROCm guest scripts/test_rocm.py boots, as the suite's target. The script copies this to configs/transport.toml.
+# Every test runs, so that one run shows all that fails
+[cijoe.workflow]
+fail_fast = false
+
+[cijoe.transport.ssh]
+hostname = "localhost"
+port = 4200
+username = "root"
+key_filename = "/root/.ssh/opends-rocm-guest"
