@@ -6,7 +6,15 @@ OPENDS_LIBRARY loads a specific file instead.
 """
 
 from .batch import READ, WRITE, Batch, BatchEvent, BatchOp, Status
-from .buffer import HostBuffer, alloc, deregister_buffer, free, register_buffer
+from .buffer import (
+    MEM_CPU,
+    MEM_GPU,
+    HostBuffer,
+    alloc,
+    deregister_buffer,
+    free,
+    register_buffer,
+)
 from .cdll import ErrorCode
 from .driver import (
     Driver,
@@ -39,6 +47,8 @@ __all__ = [
     "ErrorCode",
     "Future",
     "HostBuffer",
+    "MEM_CPU",
+    "MEM_GPU",
     "OpenDSError",
     "OpenDSFile",
     "READ",
