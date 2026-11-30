@@ -3,9 +3,10 @@
 The aisio backend reads NVMe straight into GPU memory over xNVMe P2P DMA.
 Its only GPU dependency is a narrow runtime surface, `struct opends_accel_ops`
 in `src/accel/opends_accel.h`: context capture, binding and device ordinal,
-pinned-mapped host allocation, a host/device copy, a stream-ordered host callback, and a
-deferred stream-ordered copy. The NVMe and extent code calls only through
-the active-ops pointer `opends_accel`, never a vendor symbol.
+a test for device memory, pinned-mapped host allocation, a host/device
+copy, a stream-ordered host callback, and a deferred stream-ordered copy.
+The NVMe and extent code calls only through the active-ops pointer
+`opends_accel`, never a vendor symbol.
 
 A port is one implementation file, `src/accel/opends_accel_<backend>.c`, that fills in
 `struct opends_accel_ops` and binds `opends_accel` to it, plus a `meson.build`
@@ -35,6 +36,9 @@ stream copy may not need a separate kernel translation unit at all. Setting
 (unaligned reads then fail with `OPENDS_INVALID_VALUE`).
 Driver open validates the ops the chosen mode drives and fails cleanly when
 one is missing, so a partial table may leave the other mode's ops NULL.
+The test for device memory is needed only where GPU and CPU workers run
+together, and a driver opened with no GPU workers (`gpu0=0` in
+`OPENDS_AISIO_WORKERS_PER_DRIVE`) calls nothing in the table.
 
 Beyond the backend, the Python loader and the test harness still assume
 CUDA and would need the same vendor-awareness.

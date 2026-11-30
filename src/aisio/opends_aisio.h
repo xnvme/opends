@@ -3,6 +3,7 @@
  * opends_aisio.h - the aisio backend's own types and the calls its source
  * files share. opends_aisio.c holds the P2P paths and the driver;
  * opends_aisio_posix.c the path through the mounted file system.
+ * opends_aisio_cpu.c holds what a worker does for CPU memory.
  */
 #ifndef OPENDS_AISIO_H_
 #define OPENDS_AISIO_H_
@@ -33,6 +34,8 @@
 #include <libxnvme.h>
 
 #define MAX_DEVICES 16
+/* xNVMe backend of the handle that serves CPU memory */
+#define HOST_XNVME_BE "upcie"
 #define MAX_BUF_ENTRIES 8192
 #define DEFAULT_BOUNCE_SIZE (128 * 1024)
 #define NVME_MAX_NLB 65536
@@ -68,6 +71,7 @@ struct buf_entry {
 	const void *base;
 	size_t length;
 	bool owned; /* true: xnvme_buf_alloc; false: xnvme_buf_register. */
+	enum opends_mem_kind kind;
 };
 
 /* One xnvme_buf_register of whole allocation chunks. A registered buffer
@@ -231,6 +235,7 @@ struct io_cursor {
 };
 
 struct driver;
+struct handle;
 
 /* One read through the kernel at a time for each worker, in chunks through
  * buf. The default stream writes seq to word when a chunk has landed. */
@@ -251,6 +256,7 @@ struct kernel_read {
 struct io_worker {
 	struct driver *drv;
 	struct nvme_device *dev;
+	struct handle *hdl; /* what it submits on */
 	struct xnvme_queue *queue;
 	struct kernel_read kread;
 	void *edge_buf; /* one block, for the edges of a staged write */
@@ -262,15 +268,18 @@ struct io_worker {
 	pthread_t thread;
 };
 
-/* An xnvme_dev on a controller, and the workers that submit on it. */
+/* An xnvme_dev on a controller for one memory, and the workers that submit
+ * on it. A drive holds them by enum opends_mem_kind, and has one only for a
+ * memory that has workers. */
 struct handle {
+	enum opends_mem_kind kind;
 	const char *be;
 	struct xnvme_dev *xdev;
 	struct io_worker *workers;
 	int n_workers;
 	uint32_t rr_next;
 };
-#define MAX_HANDLES 1
+#define MAX_HANDLES AISIO_CONFIG_MEMS
 
 struct nvme_device {
 	char dev_uri[XNVME_IDENT_URI_LEN];
@@ -286,7 +295,6 @@ struct nvme_device {
 	uint32_t mdts_nbytes;
 	uint64_t ns_nbytes;
 	struct handle handles[MAX_HANDLES];
-	int n_handles;
 
 	/* Read admission, see admit_read(). Under admit_lock. */
 	pthread_mutex_t admit_lock;
@@ -303,6 +311,8 @@ struct driver {
 	uint32_t min_mdts_nbytes; /* smallest over the devices */
 	struct buf_entry bufs[MAX_BUF_ENTRIES]; /* sorted by base */
 	int buf_count;
+	/* entries in CPU memory, 0 lets an op skip the lookup */
+	int n_cpu_bufs;
 	size_t chunk_nbytes; /* allocation granularity registrations round to */
 	struct map_run runs[MAX_MAP_RUNS]; /* disjoint, sorted by base */
 	int run_count;
@@ -344,7 +354,7 @@ release_gate(struct opends_stream *s, uint32_t seq)
 
 /* opends_aisio.c */
 bool opends_aisio_range_registered(struct driver *d, const void *ptr,
-                                   size_t size);
+                                   size_t size, enum opends_mem_kind kind);
 void opends_aisio_future_complete(opends_async_future_t *fut, ssize_t result);
 
 /* opends_aisio.c: what every worker shares, whatever memory it serves. The
@@ -381,5 +391,8 @@ void opends_kernel_read_start(struct io_worker *w, struct file_op *op,
 void opends_kernel_read_poll(struct io_worker *w);
 int opends_kernel_read_setup(struct io_worker *w);
 void opends_kernel_read_teardown(struct io_worker *w);
+
+/* opends_aisio_cpu.c: the thread of a worker for CPU memory. */
+void *opends_cpu_thread_main(void *arg);
 
 #endif /* OPENDS_AISIO_H_ */
