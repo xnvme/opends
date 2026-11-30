@@ -99,9 +99,13 @@ Every aisio test of `run_tests.py` runs except the Python one and the
 known issue below, and every step runs even after one has failed, so one
 run shows all that fails.
 
-The check is not green yet, for a reason outside OpenDS: xNVMe 0.8.0
-refuses a buffer that the caller allocates with `hipMalloc` and registers
-(see `docs/vendor-port.md`), so the register modes of the read tests fail.
+The check is not green yet, for reasons outside OpenDS. In the register
+modes of the read tests, the first reads into a buffer that was just
+registered can return wrong data on this guest, in a different step from
+run to run. And one `stream_write` case cannot register its 2 GiB buffer:
+xNVMe imports a registered buffer on behalf of no PCI device, amdgpu moves
+such a buffer to system memory, and the guest's amdgpu keeps at most
+2963 MiB there.
 
 The guest's amdgpu uses as much VRAM as the emulated GPU's aperture, 2 GiB
 in the rig's own config, where one `stream_write` case allocates 2 GiB at

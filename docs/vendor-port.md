@@ -56,10 +56,10 @@ runs the aisio tests in xnvme-devenv's guest. Neither of the two points
 under "What needs care" has been checked on an AMD card, nor has any rate
 been measured.
 
-Buffers have to come from `opends_alloc`. `opends_buf_register` on a
-`hipMalloc` buffer fails with xNVMe 0.8.0 unless the buffer is a whole
-buffer object of ROCm, a multiple of 2 MiB: ROCm exports the buffer object
-a range lies in, and xNVMe's served HIP path registers the range it is
-given. The test cases that register a buffer of their own fail on ROCm
-for that reason. The examples, the Python tests, the cuFile backend and
-the benchmarks are not built for ROCm.
+A buffer of the caller needs an xNVMe that registers a range of a buffer
+object. ROCm exports the buffer object a range lies in, and the served HIP
+path of xNVMe 0.8.0 registers the range it is given, so there
+`opends_buf_register` on a `hipMalloc` buffer fails unless the buffer is a
+whole object, a multiple of 2 MiB. `configs/deps.toml` pins an xNVMe with
+the fix. The examples, the Python tests, the cuFile backend and the
+benchmarks are not built for ROCm.

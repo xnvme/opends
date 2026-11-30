@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
+# v0.8.0 and two fixes for HIP: a served client registers a range of a buffer object, and io_uring takes the offset of an allocation in its dma-buf
 [xnvme.repository]
-remote = "https://github.com/xnvme/xnvme"
-ref = "v0.8.0"
+remote = "https://github.com/fmma/xnvme"
+ref = "5cc6235665518df610de853946800d773c2f54fa"
 
 [xal.repository]
 remote = "https://github.com/xnvme/xal"
