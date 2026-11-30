@@ -4,6 +4,7 @@
 
 #include "opends.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <sys/types.h>
 
@@ -61,6 +62,14 @@ ssize_t opends_direct_pread(int fd, void *dst, size_t size, off_t off,
 /* OPENDS_INVALID_VALUE unless every operation in iocbp[0..nr) has mode
  * OPENDS_BATCH and opcode OPENDS_READ or OPENDS_WRITE. */
 opends_error_t opends_batch_check(unsigned nr, const opends_io_params_t *iocbp);
+
+/* True when mem_kind is a known memory and ordinal a possible index in it. */
+static inline bool
+opends_mem_valid(enum opends_mem_kind mem_kind, int ordinal)
+{
+	return (mem_kind == OPENDS_MEM_GPU || mem_kind == OPENDS_MEM_CPU) &&
+	       ordinal >= 0;
+}
 
 static inline opends_error_t
 opends_ok(void)

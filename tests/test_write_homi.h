@@ -102,7 +102,7 @@ run_write_homi_tests(struct write_homi_env *e)
 {
 	int failed = 0;
 	size_t file_size = 0;
-	void *gpu = opends_alloc(FILE_SIZE);
+	void *gpu = test_dev_alloc(FILE_SIZE);
 	unsigned char *host = NULL;
 	unsigned char *image = malloc(WRITE_IMAGE_SIZE);
 	if (posix_memalign((void **)&host, PAGE, WRITE_IMAGE_SIZE))

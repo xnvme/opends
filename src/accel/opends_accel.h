@@ -44,6 +44,8 @@ struct opends_accel_ops {
 	/* Make this thread's accelerator work target the captured context
 	 * (CUDA: cuCtxSetCurrent; HIP: hipSetDevice). */
 	void (*ctx_set)(opends_accel_ctx_t ctx);
+	/* Ordinal of the accelerator a captured context belongs to. */
+	int (*ctx_device)(opends_accel_ctx_t ctx, int *ordinal);
 	/* Granularity of the runtime's device allocations. A dma-buf export
 	 * of the whole chunk around any device pointer is backed, so buffer
 	 * registrations round to it (CUDA: cuMemGetAllocationGranularity). */
