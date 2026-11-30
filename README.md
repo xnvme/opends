@@ -77,12 +77,12 @@ fresh Ubuntu installation.
 
 ### Build
 
-xNVMe (v0.8.1), xal (v0.5.1) and OpenDS:
+xNVMe (2b33902f, on its main past v0.8.1), xal (v0.5.1) and OpenDS:
 
 ```sh
 git clone https://github.com/xnvme/xnvme
 cd xnvme
-git checkout v0.8.1
+git checkout 2b33902fdf19bbf1fa83ef77c60ef0bf8833d83b
 git submodule update --init --recursive
 meson setup build
 meson compile -C build
