@@ -1564,12 +1564,6 @@ mask_nth_cpu(uint64_t mask, int n)
 	return -1;
 }
 
-static int
-workers_of_device(const struct driver *d, int di)
-{
-	return opends_aisio_config_device_threads(&d->cfg, di, d->n_devices);
-}
-
 static void
 workers_stop(struct driver *d)
 {
@@ -1712,6 +1706,8 @@ workers_setup(struct driver *d)
 	rc = opends_accel->ctx_device(d->accel_ctx, &d->gpu_ordinal);
 	if (rc != 0)
 		return rc;
+	if (opends_aisio_config_gpu(&d->cfg, d->gpu_ordinal) < 0)
+		return -1;
 	rc = opends_accel->load();
 	if (rc != 0)
 		return rc;
@@ -1728,8 +1724,8 @@ workers_setup(struct driver *d)
 	/* one more word for the kernel reads of each worker, then for each
 	 * op slot a write's turn and the landed word of every stage block */
 	size_t words_bytes = STREAM_WORDS_BYTES +
-	                     (size_t)d->cfg.n_io_threads * sizeof(uint32_t) +
-	                     (size_t)d->cfg.n_io_threads * FILE_OP_QUEUE_SIZE *
+	                     (size_t)d->cfg.n_workers * sizeof(uint32_t) +
+	                     (size_t)d->cfg.n_workers * FILE_OP_QUEUE_SIZE *
 	                             (1 + OPENDS_STAGE_BLOCKS) *
 	                             sizeof(uint32_t);
 	rc = opends_accel->host_alloc_mapped(words_bytes, &host, &dptr);
@@ -1747,7 +1743,7 @@ workers_setup(struct driver *d)
 		for (int hi = 0; hi < MAX_HANDLES; hi++) {
 			struct xnvme_handle *h = &dev->handles[hi];
 
-			h->n_workers = workers_of_device(d, di);
+			h->n_workers = d->cfg.workers_per_drive[OPENDS_MEM_GPU];
 			if (handle_start(d, dev, h, &started) < 0) {
 				goto fail;
 			}

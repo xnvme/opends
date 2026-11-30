@@ -53,7 +53,7 @@ class Sweep(unittest.TestCase):
         legs = self.legs("--full-sweep")
         off = {leg for leg, knob in legs.items() if knob == "0"}
         on = {leg for leg, knob in legs.items() if knob == "1"}
-        self.assertIn("t1_q256", on)
+        self.assertIn("w1_q256", on)
         self.assertEqual(off, {f"{leg}_noadmit" for leg in on})
 
     def test_the_list_for_an_enterprise_drive_has_it_off_everywhere(self):
@@ -64,7 +64,7 @@ class Sweep(unittest.TestCase):
 
     def test_the_flag_sweeps_it(self):
         self.assertEqual(self.legs("--read-admission", "0,1"),
-                         {"t1_q256_noadmit": "0", "t1_q256": "1"})
+                         {"w1_q256_noadmit": "0", "w1_q256": "1"})
 
 
 class State:
