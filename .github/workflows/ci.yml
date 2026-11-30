@@ -38,6 +38,7 @@ jobs:
           mkdir -p build/testdir
           ./build/test_sync_read_prep build/testdir/sync_read_pattern.bin
           ./build/test_sync_read_ref build/testdir/sync_read_pattern.bin
+          ./build/test_aisio_config
       - name: Run python binding tests
         run: python3 -m pytest tests
         working-directory: python
@@ -58,7 +59,7 @@ jobs:
     uses: ./.github/workflows/run-on-nvme-cuda.yml
     with:
       name: bench
-      run: scripts/bench/run.py --suite opends --io-threads 1
+      run: scripts/bench/run.py --suite opends --workers-per-drive 1
       teardown: tasks/bench_opends.yaml homi_stack_down cpu_governor_restore
       report: true
       timeout-minutes: 1500
@@ -69,7 +70,7 @@ jobs:
     uses: ./.github/workflows/run-on-nvme-cuda.yml
     with:
       name: bench-cufile
-      run: scripts/bench/run.py --suite cufile --suite opends --io-threads 1
+      run: scripts/bench/run.py --suite cufile --suite opends --workers-per-drive 1
       teardown: tasks/bench_opends.yaml homi_stack_down cpu_governor_restore
       report: true
       timeout-minutes: 1500

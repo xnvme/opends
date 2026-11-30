@@ -32,9 +32,7 @@
 #include <libxal.h>
 #include <libxnvme.h>
 
-/* No more than the workers (opends_aisio_config.c), since a device with no
- * worker cannot be read. */
-#define MAX_DEVICES 15
+#define MAX_DEVICES 16
 #define MAX_BUF_ENTRIES 8192
 #define DEFAULT_BOUNCE_SIZE (128 * 1024)
 #define NVME_MAX_NLB 65536

@@ -4,12 +4,12 @@
 
 Reads every history.jsonl under the input dirs (one record per leg, written by
 cijoe-scripts/bench_run.py) and, per opends (dataset, mode), renders a MiB/s
-matrix over (io_threads x queue_depth). Legs run with
+matrix over (workers_per_drive x queue_depth). Legs run with
 OPENDS_AISIO_ASSUME_ALIGNED_ONLY=1 or a non-default OPENDS_AISIO_IDLE_SPIN
 get their own sections rather than sharing those cells, and stay out of the
 plot. When cufile legs are present among the
-records, also renders a cuFile-vs-OpenDS table per (queue_depth, io_threads)
-point. Writes report.md and sweep.csv (all backends) to the output dir, plus
+records, also renders a cuFile-vs-OpenDS table per (queue_depth,
+workers_per_drive) point. Writes report.md and sweep.csv (all backends) to the output dir, plus
 report.png unless --no-plot (needs matplotlib).
 """
 
@@ -26,7 +26,7 @@ from _helpers import ROOT, iter_history, ok
 SHIPPED_KNOBS = {"assume_aligned_only": 0, "idle_spin_us": 200,
                  "busy_spin": 0}
 
-# The lines run from light for the fewest threads to dark for the most.
+# The lines run from light for the fewest workers to dark for the most.
 # The other colors are the plot's background, text and grid.
 RAMP_LIGHT = (0x86, 0xb6, 0xef)
 RAMP_DARK = (0x0d, 0x36, 0x6b)
@@ -55,22 +55,23 @@ def _records(in_dirs):
 
 
 def _collect(in_dirs):
-    grids = {}          # (dataset, mode) -> {(io_threads, queue_depth): mib_s}
+    # (dataset, mode) -> {(workers_per_drive, queue_depth): mib_s}
+    grids = {}
     aligned = {}        # same, for OPENDS_AISIO_ASSUME_ALIGNED_ONLY=1 legs
     variants = {}       # knob label -> same, for other non-default knobs
     cufile = {}         # (dataset, mode) -> mib_s
     rows = []
-    threads_seen, depths_seen = set(), set()
+    workers_seen, depths_seen = set(), set()
     for rec in _records(in_dirs):
         cfg = rec.get("config", {})
         res = rec.get("result", {})
-        t, q = cfg.get("io_threads"), cfg.get("queue_depth")
+        t, q = cfg.get("workers_per_drive"), cfg.get("queue_depth")
         aa = cfg.get("assume_aligned_only")
         spin = cfg.get("idle_spin_us")
         busy = cfg.get("busy_spin")
         rows.append({"backend": cfg.get("backend"),
                      "dataset": cfg.get("dataset"), "mode": cfg.get("mode"),
-                     "io_threads": t, "queue_depth": q,
+                     "workers_per_drive": t, "queue_depth": q,
                      "assume_aligned_only": int(bool(aa)),
                      "idle_spin_us": spin, "busy_spin": int(bool(busy)),
                      "mib_s": res.get("mib_s"), "iops": res.get("iops"),
@@ -89,7 +90,7 @@ def _collect(in_dirs):
                 dst = variants.setdefault(", ".join(parts), {})
             dst.setdefault((cfg.get("dataset"), cfg.get("mode")), {})[
                 (t, q)] = res.get("mib_s")
-            threads_seen.add(t)
+            workers_seen.add(t)
             depths_seen.add(q)
         elif cfg.get("backend") == "cufile":
             key = (cfg.get("dataset"), cfg.get("mode"))
@@ -97,17 +98,17 @@ def _collect(in_dirs):
                 print(f"warning: multiple cufile records for "
                       f"{key[0]}/{key[1]}; keeping the last", file=sys.stderr)
             cufile[key] = res.get("mib_s")
-    threads = sorted(x for x in threads_seen if x is not None)
+    workers = sorted(x for x in workers_seen if x is not None)
     depths = sorted(x for x in depths_seen if x is not None)
-    return grids, aligned, variants, cufile, rows, threads, depths
+    return grids, aligned, variants, cufile, rows, workers, depths
 
 
-def _pivot_md(ds, mode, grid, threads, depths):
+def _pivot_md(ds, mode, grid, workers, depths):
     lines = [f"### {ds} / {mode} (MiB/s)", ""]
-    lines.append("| io_threads \\ queue_depth | "
+    lines.append("| workers_per_drive \\ queue_depth | "
                  + " | ".join(str(q) for q in depths) + " |")
     lines.append("|" + "---|" * (len(depths) + 1))
-    for t in threads:
+    for t in workers:
         cells = [f"{grid[(t, q)]:.0f}" if grid.get((t, q)) is not None else "-"
                  for q in depths]
         lines.append(f"| {t} | " + " | ".join(cells) + " |")
@@ -115,11 +116,11 @@ def _pivot_md(ds, mode, grid, threads, depths):
     return lines
 
 
-def _compare_md(grids, cufile, threads, depths):
+def _compare_md(grids, cufile, workers, depths):
     keys = sorted(grids, key=lambda k: (k[0] or "", k[1] or ""))
     lines = []
     for q in depths:
-        for t in threads:
+        for t in workers:
             body = []
             for ds, mode in keys:
                 o = grids[(ds, mode)].get((t, q))
@@ -132,7 +133,7 @@ def _compare_md(grids, cufile, threads, depths):
                             + (f"{o / g:.2f}" if g else "-") + " |")
             if not body:
                 continue
-            lines += [f"### queue_depth={q}, io_threads={t}", "",
+            lines += [f"### queue_depth={q}, workers_per_drive={t}", "",
                       "| Dataset | Mode | cuFile (MiB/s) | OpenDS (MiB/s) | "
                       "Speedup |",
                       "|---|---|---|---|---|"]
@@ -149,18 +150,18 @@ def _series(grid_wm):
     return {t: dict(sorted(d.items())) for t, d in out.items()}
 
 
-def _ramp(threads):
-    """Interpolate the blue ramp over the observed io_threads values."""
-    n = len(threads)
+def _ramp(workers):
+    """Interpolate the blue ramp over the observed workers_per_drive values."""
+    n = len(workers)
     out = {}
-    for i, t in enumerate(threads):
+    for i, t in enumerate(workers):
         f = i / (n - 1) if n > 1 else 1.0
         out[t] = "#" + "".join(f"{round(a + (b - a) * f):02x}"
                                for a, b in zip(RAMP_LIGHT, RAMP_DARK))
     return out
 
 
-def _plot(grids, threads, depths, dst, spec_mbs=None):
+def _plot(grids, workers, depths, dst, spec_mbs=None):
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -171,7 +172,7 @@ def _plot(grids, threads, depths, dst, spec_mbs=None):
         print("matplotlib not installed; skipping plot", file=sys.stderr)
         return False
 
-    ramp = _ramp(threads)
+    ramp = _ramp(workers)
     spec = spec_mbs * 1e6 / 2**20 if spec_mbs else None
     peak = max((v for g in grids.values() for v in g.values()
                 if v is not None), default=0)
@@ -245,7 +246,7 @@ def _plot(grids, threads, depths, dst, spec_mbs=None):
                  y=1 - 0.145 / height,
                  ha="left", fontsize=14, color=INK_PRIMARY)
     fig.text(0.075, 1 - 0.551 / height,
-             "MiB/s by queue depth and io_threads, "
+             "MiB/s by queue depth and workers_per_drive, "
              + " vs ".join(modes) + ", per workload",
              fontsize=9.5, color=INK_SECONDARY)
 
@@ -253,10 +254,10 @@ def _plot(grids, threads, depths, dst, spec_mbs=None):
         Line2D([], [], color=ramp[th], linewidth=1.6, marker="o",
                markersize=4.2, markeredgecolor=SURFACE, markeredgewidth=0.7,
                label=str(th))
-        for th in threads
+        for th in workers
     ]
     fig.legend(
-        handles=handles, title="io_threads",
+        handles=handles, title="workers_per_drive",
         loc="upper right", bbox_to_anchor=(0.985, 1 - 0.174 / height),
         ncol=4, frameon=False,
         fontsize=8.5, title_fontsize=8.5,
@@ -289,7 +290,7 @@ def main():
     out_dir = (Path(a.out) if a.out else in_dirs[0])
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    grids, aligned, variants, cufile, rows, threads, depths = _collect(in_dirs)
+    grids, aligned, variants, cufile, rows, workers, depths = _collect(in_dirs)
     if not rows:
         sys.exit("no history.jsonl records found under: "
                  + ", ".join(str(d) for d in in_dirs))
@@ -298,7 +299,7 @@ def main():
     for (ds, mode), grid in sorted(grids.items(),
                                    key=lambda kv: (kv[0][0] or "",
                                                    kv[0][1] or "")):
-        md += _pivot_md(ds, mode, grid, threads, depths)
+        md += _pivot_md(ds, mode, grid, workers, depths)
     if aligned:
         md += ["## Aligned-only (OPENDS_AISIO_ASSUME_ALIGNED_ONLY=1)",
                "",
@@ -307,23 +308,23 @@ def main():
         for (ds, mode), grid in sorted(aligned.items(),
                                        key=lambda kv: (kv[0][0] or "",
                                                        kv[0][1] or "")):
-            md += _pivot_md(ds, mode, grid, threads, depths)
+            md += _pivot_md(ds, mode, grid, workers, depths)
     for label in sorted(variants):
         md += [f"## {label}", ""]
         for (ds, mode), grid in sorted(variants[label].items(),
                                        key=lambda kv: (kv[0][0] or "",
                                                        kv[0][1] or "")):
-            md += _pivot_md(ds, mode, grid, threads, depths)
+            md += _pivot_md(ds, mode, grid, workers, depths)
     if cufile:
         md += ["## cuFile vs OpenDS", ""]
-        md += _compare_md(grids, cufile, threads, depths)
+        md += _compare_md(grids, cufile, workers, depths)
     report = out_dir / "report.md"
     report.write_text("\n".join(md) + "\n")
 
     csv_path = out_dir / "sweep.csv"
     with csv_path.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["backend", "dataset", "mode",
-                                          "io_threads", "queue_depth",
+                                          "workers_per_drive", "queue_depth",
                                           "assume_aligned_only",
                                           "idle_spin_us", "busy_spin",
                                           "mib_s", "iops", "error"])
@@ -333,7 +334,7 @@ def main():
     outs = [report, csv_path]
     if not a.no_plot and grids:
         png = out_dir / "report.png"
-        if _plot(grids, threads, depths, png, a.spec_mbs):
+        if _plot(grids, workers, depths, png, a.spec_mbs):
             outs.append(png)
 
     print("wrote " + ", ".join(str(p) for p in outs))

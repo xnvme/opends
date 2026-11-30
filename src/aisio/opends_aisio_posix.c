@@ -639,7 +639,7 @@ opends_write_words_setup(struct driver *d, struct io_worker *w, int idx)
 {
 	uint32_t *words = (uint32_t *)d->stream_words_host;
 	size_t base =
-	        MAX_STREAMS + (size_t)d->cfg.n_io_threads +
+	        MAX_STREAMS + (size_t)d->cfg.n_workers +
 	        (size_t)idx * FILE_OP_QUEUE_SIZE * (1 + OPENDS_STAGE_BLOCKS);
 	size_t descs_bytes =
 	        FILE_OP_QUEUE_SIZE * sizeof(struct opends_stage_copy);
