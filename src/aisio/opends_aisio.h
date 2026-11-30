@@ -350,6 +350,19 @@ bool opends_aisio_range_registered(struct driver *d, const void *ptr,
                                    size_t size);
 void opends_aisio_future_complete(opends_async_future_t *fut, ssize_t result);
 
+/* opends_aisio.c: what every worker shares, whatever memory it serves. The
+ * functions it takes are the worker's own for that memory. */
+typedef bool (*worker_dispatch_fn)(struct io_worker *w, struct file_op *op);
+typedef void (*worker_reap_fn)(struct io_worker *w, struct file_op *op);
+typedef int (*worker_fill_fn)(struct io_worker *w, struct file_op *op,
+                              uint8_t *dst, size_t nbytes);
+bool opends_aisio_plan_op(struct io_worker *w, struct file_op *op);
+void opends_aisio_submit_op(struct io_worker *w, struct file_op *op,
+                            worker_fill_fn fill);
+ssize_t opends_aisio_retire_op(struct file_op *op);
+void opends_aisio_worker_loop(struct io_worker *w, worker_dispatch_fn dispatch,
+                              worker_reap_fn reap);
+
 /* opends_aisio_posix.c: writes through the file system, staged in pinned
  * buffers an I/O thread only polls for, and reads through the kernel. */
 struct write_buf *opends_write_buf_take(struct driver *d);
