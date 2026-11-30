@@ -27,7 +27,7 @@ struct aisio_config {
 	/* OPENDS_AISIO_IO_THREADS, the old total, 0 if not set */
 	int io_threads;
 	int gpu_ordinal; /* the GPU of a gpu<k> key, -1 if none */
-	int n_workers;   /* every worker of the process */
+	int n_workers;   /* every worker of the process, of both memories */
 	uint32_t queue_depth;
 	uint32_t idle_spin_us;
 	bool busy_spin;

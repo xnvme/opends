@@ -18,6 +18,12 @@
  * A write that lands inside a file's written extents goes the same way in
  * reverse, GPU memory to NVMe by DMA, under the lease. Any other write to a
  * file goes through the mounted file system; see opends_aisio_posix.c.
+ *
+ * A buffer can also be CPU memory. A second handle of each controller, on
+ * xNVMe's plain upcie backend, serves it: from that backend's heap, or the
+ * caller's own memory once it is registered. Its workers run the functions
+ * of opends_aisio_cpu.c. A drive opens a handle only for a memory that has
+ * workers, and a driver without GPU workers makes no accelerator call.
  */
 
 #define _GNU_SOURCE
@@ -61,30 +67,31 @@ driver_xdev(const struct driver *d, int device_index, int handle_index)
 }
 
 static int
-devices_buf_register(struct driver *d, void *base, size_t nbytes)
+devices_buf_register(struct driver *d, enum opends_mem_kind kind, void *base,
+                     size_t nbytes)
 {
 	int err = 0;
 	int n;
 
 	for (n = 0; n < d->n_devices; n++) {
-		err = xnvme_buf_register(driver_xdev(d, n, 0), base, nbytes);
+		err = xnvme_buf_register(driver_xdev(d, n, kind), base, nbytes);
 		if (err < 0) {
 			break;
 		}
 	}
 	if (err < 0) {
 		while (n-- > 0) {
-			xnvme_buf_unregister(driver_xdev(d, n, 0), base);
+			xnvme_buf_unregister(driver_xdev(d, n, kind), base);
 		}
 	}
 	return err;
 }
 
 static void
-devices_buf_unregister(struct driver *d, void *base)
+devices_buf_unregister(struct driver *d, enum opends_mem_kind kind, void *base)
 {
 	for (int i = 0; i < d->n_devices; i++) {
-		xnvme_buf_unregister(driver_xdev(d, i, 0), base);
+		xnvme_buf_unregister(driver_xdev(d, i, kind), base);
 	}
 }
 
@@ -136,7 +143,8 @@ buf_covering(const struct driver *d, const void *ptr, size_t size)
 }
 
 static struct buf_entry *
-buf_insert(struct driver *d, const void *base, size_t length, bool owned)
+buf_insert(struct driver *d, const void *base, size_t length, bool owned,
+           enum opends_mem_kind kind)
 {
 	int i = buf_lower_bound(d, base);
 	struct buf_entry *e;
@@ -150,6 +158,10 @@ buf_insert(struct driver *d, const void *base, size_t length, bool owned)
 	e->base = base;
 	e->length = length;
 	e->owned = owned;
+	e->kind = kind;
+	if (kind == OPENDS_MEM_CPU) {
+		__atomic_fetch_add(&d->n_cpu_bufs, 1, __ATOMIC_RELEASE);
+	}
 	return e;
 }
 
@@ -158,6 +170,9 @@ buf_remove(struct driver *d, struct buf_entry *e)
 {
 	int i = (int)(e - d->bufs);
 
+	if (e->kind == OPENDS_MEM_CPU) {
+		__atomic_fetch_sub(&d->n_cpu_bufs, 1, __ATOMIC_RELEASE);
+	}
 	memmove(&d->bufs[i], &d->bufs[i + 1],
 	        (size_t)(d->buf_count - i - 1) * sizeof(*e));
 	d->buf_count--;
@@ -166,14 +181,42 @@ buf_remove(struct driver *d, struct buf_entry *e)
 /* A chunk mapping also covers neighbouring allocations, which xnvme then
  * cannot refuse, so every op is checked against the table it came from. */
 bool
-opends_aisio_range_registered(struct driver *d, const void *ptr, size_t size)
+opends_aisio_range_registered(struct driver *d, const void *ptr, size_t size,
+                              enum opends_mem_kind kind)
 {
+	const struct buf_entry *e;
 	bool ok;
 
 	pthread_mutex_lock(&d->reg_lock);
-	ok = buf_covering(d, ptr, size) != NULL;
+	e = buf_covering(d, ptr, size);
+	ok = e && e->kind == kind;
 	pthread_mutex_unlock(&d->reg_lock);
 	return ok;
+}
+
+/* The memory of the buffer that ptr lies in, which decides the workers an op
+ * on ptr goes to. With one memory served, every buffer is that memory. With
+ * both, a pointer in no buffer counts as GPU memory, and the GPU workers
+ * refuse the op. */
+static enum opends_mem_kind
+buf_kind(struct driver *d, const void *ptr)
+{
+	enum opends_mem_kind kind = OPENDS_MEM_GPU;
+	const struct buf_entry *e;
+
+	if (!driver_xdev(d, 0, OPENDS_MEM_GPU)) {
+		return OPENDS_MEM_CPU;
+	}
+	if (!__atomic_load_n(&d->n_cpu_bufs, __ATOMIC_ACQUIRE)) {
+		return kind;
+	}
+	pthread_mutex_lock(&d->reg_lock);
+	e = buf_covering(d, ptr, 1);
+	if (e) {
+		kind = e->kind;
+	}
+	pthread_mutex_unlock(&d->reg_lock);
+	return kind;
 }
 
 /* First run ending after addr; runs are disjoint and sorted. */
@@ -261,7 +304,8 @@ runs_acquire(struct driver *d, uintptr_t lo, uintptr_t hi)
 	}
 
 	for (mapped = 0; mapped < ngaps; mapped++) {
-		err = devices_buf_register(d, (void *)gaps[mapped].base,
+		err = devices_buf_register(d, OPENDS_MEM_GPU,
+		                           (void *)gaps[mapped].base,
 		                           gaps[mapped].nbytes);
 		if (err < 0) {
 			fprintf(stderr,
@@ -274,7 +318,8 @@ runs_acquire(struct driver *d, uintptr_t lo, uintptr_t hi)
 	}
 	if (err < 0) {
 		for (int i = 0; i < mapped; i++)
-			devices_buf_unregister(d, (void *)gaps[i].base);
+			devices_buf_unregister(d, OPENDS_MEM_GPU,
+			                       (void *)gaps[i].base);
 		free(gaps);
 		return err;
 	}
@@ -298,7 +343,8 @@ runs_release(struct driver *d, uintptr_t lo, uintptr_t hi)
 			i++;
 			continue;
 		}
-		devices_buf_unregister(d, (void *)d->runs[i].base);
+		devices_buf_unregister(d, OPENDS_MEM_GPU,
+		                       (void *)d->runs[i].base);
 		run_remove(d, i);
 	}
 }
@@ -307,7 +353,8 @@ static void
 runs_clear(struct driver *d)
 {
 	for (int i = 0; i < d->run_count; i++)
-		devices_buf_unregister(d, (void *)d->runs[i].base);
+		devices_buf_unregister(d, OPENDS_MEM_GPU,
+		                       (void *)d->runs[i].base);
 	d->run_count = 0;
 }
 
@@ -323,19 +370,19 @@ buf_chunks(const struct driver *d, const void *base, size_t size, uintptr_t *lo,
 }
 
 static void *
-buf_alloc_locked(struct driver *d, size_t nbytes)
+buf_alloc_locked(struct driver *d, enum opends_mem_kind kind, size_t nbytes)
 {
 	pthread_mutex_lock(&d->alloc_lock);
-	void *p = xnvme_buf_alloc(driver_xdev(d, 0, 0), nbytes);
+	void *p = xnvme_buf_alloc(driver_xdev(d, 0, kind), nbytes);
 	pthread_mutex_unlock(&d->alloc_lock);
 	return p;
 }
 
 static void
-buf_free_locked(struct driver *d, void *p)
+buf_free_locked(struct driver *d, enum opends_mem_kind kind, void *p)
 {
 	pthread_mutex_lock(&d->alloc_lock);
-	xnvme_buf_free(driver_xdev(d, 0, 0), p);
+	xnvme_buf_free(driver_xdev(d, 0, kind), p);
 	pthread_mutex_unlock(&d->alloc_lock);
 }
 
@@ -376,7 +423,7 @@ stream_bounce_alloc(struct opends_stream *s, struct driver *d)
 	/* One slot suffices: at most one bounce per op, and the per-stream gate
 	 * serialises ops. A stream is not bound to a device, so the slot takes
 	 * the largest lba_size in the set. */
-	void *buf = buf_alloc_locked(d, d->max_lba_size);
+	void *buf = buf_alloc_locked(d, OPENDS_MEM_GPU, d->max_lba_size);
 	if (!buf) {
 		opends_accel->host_free(desc_host);
 		return -1;
@@ -392,7 +439,7 @@ static void
 stream_bounce_free(struct opends_stream *s, struct driver *d)
 {
 	if (s->bounce_buf) {
-		buf_free_locked(d, s->bounce_buf);
+		buf_free_locked(d, OPENDS_MEM_GPU, s->bounce_buf);
 		s->bounce_buf = NULL;
 	}
 	if (s->bounce_desc_host) {
@@ -515,7 +562,23 @@ open_handle(struct driver *d, struct nvme_device *dev, struct xnvme_handle *h)
 		        dev->dev_uri, opts.be, d->cfg.homi_id);
 		return -EIO;
 	}
+	/* xNVMe sizes every transfer from the geometry of the handle, and
+	 * derives the geometry at the first call of xnvme_dev_get_geo(). */
+	(void)xnvme_dev_get_geo(h->xdev);
 	return 0;
+}
+
+/* An open handle of the device, for a call that every handle of the device
+ * answers alike. */
+static struct xnvme_dev *
+dev_xdev(const struct nvme_device *dev)
+{
+	for (int i = 0; i < MAX_HANDLES; i++) {
+		if (dev->handles[i].xdev) {
+			return dev->handles[i].xdev;
+		}
+	}
+	return NULL;
 }
 
 static void
@@ -534,18 +597,29 @@ open_device(struct driver *d, struct nvme_device *dev)
 {
 	const struct xnvme_geo *geo;
 	struct xnvme_dev *xdev;
+	struct xnvme_handle *h;
 	int err;
 
-	dev->handles[0].be = opends_accel->xnvme_be;
+	if (d->cfg.workers_per_drive[OPENDS_MEM_GPU]) {
+		dev->handles[OPENDS_MEM_GPU].be = opends_accel->xnvme_be;
+	}
+	if (d->cfg.workers_per_drive[OPENDS_MEM_CPU]) {
+		dev->handles[OPENDS_MEM_CPU].be = HOST_XNVME_BE;
+	}
 	for (int i = 0; i < MAX_HANDLES; i++) {
-		err = open_handle(d, dev, &dev->handles[i]);
+		h = &dev->handles[i];
+		if (!h->be) {
+			continue;
+		}
+		h->kind = (enum opends_mem_kind)i;
+		err = open_handle(d, dev, h);
 		if (err < 0) {
 			close_device(dev);
 			return err;
 		}
 	}
 
-	xdev = dev->handles[0].xdev;
+	xdev = dev_xdev(dev);
 	geo = xnvme_dev_get_geo(xdev);
 	dev->nsid = xnvme_dev_get_nsid(xdev);
 	dev->lba_size = geo->lba_nbytes ? geo->lba_nbytes : geo->nbytes;
@@ -585,7 +659,7 @@ close_devices(struct driver *d)
 	for (int i = 0; i < d->n_devices; i++) {
 		struct nvme_device *dev = &d->devices[i];
 
-		if (dev->handles[0].xdev) {
+		if (dev_xdev(dev)) {
 			close_device(dev);
 			pthread_mutex_destroy(&dev->admit_lock);
 		}
@@ -778,7 +852,8 @@ submit_host_bounce(struct io_worker *w, struct file_op *op, uint8_t *abs_dst,
 {
 	if (!op->bounce_buf)
 		op->bounce_buf = buf_alloc_locked(
-		        w->drv, BOUNCE_SLOTS * (size_t)w->dev->lba_size);
+		        w->drv, w->hdl->kind,
+		        BOUNCE_SLOTS * (size_t)w->dev->lba_size);
 	if (!op->bounce_buf) {
 		op->err = OPENDS_INTERNAL_ERROR;
 		return -1;
@@ -890,7 +965,7 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
 	if (h->oflags & (O_APPEND | O_DSYNC)) {
 		return false;
 	}
-	if (!opends_aisio_range_registered(d, src, size)) {
+	if (!opends_aisio_range_registered(d, src, size, OPENDS_MEM_GPU)) {
 		return false;
 	}
 	err = lease_extents(h, &ex, &n);
@@ -1013,7 +1088,8 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		op->err = OPENDS_INVALID_VALUE;
 		return;
 	}
-	if (!opends_aisio_range_registered(d, p->dst_base, size)) {
+	if (!opends_aisio_range_registered(d, p->dst_base, size,
+	                                   w->hdl->kind)) {
 		op->err = OPENDS_MEMORY_NOT_REGISTERED;
 		return;
 	}
@@ -1673,7 +1749,7 @@ handle_free(struct driver *d, struct xnvme_handle *h)
 			struct file_op *op = &w->file_op_queue[s];
 
 			if (op->bounce_buf) {
-				buf_free_locked(d, op->bounce_buf);
+				buf_free_locked(d, h->kind, op->bounce_buf);
 				op->bounce_buf = NULL;
 			}
 		}
@@ -1681,7 +1757,9 @@ handle_free(struct driver *d, struct xnvme_handle *h)
 			xnvme_queue_term(w->queue);
 			w->queue = NULL;
 		}
-		gpu_worker_teardown(w);
+		if (h->kind == OPENDS_MEM_GPU) {
+			gpu_worker_teardown(w);
+		}
 	}
 	free(h->workers);
 	h->workers = NULL;
@@ -1705,6 +1783,7 @@ static int
 handle_start(struct driver *d, struct nvme_device *dev, struct xnvme_handle *h,
              int *started)
 {
+	bool gpu = h->kind == OPENDS_MEM_GPU;
 	int mask_cpus = __builtin_popcountll(d->cfg.cpu_mask);
 	int err;
 
@@ -1719,9 +1798,12 @@ handle_start(struct driver *d, struct nvme_device *dev, struct xnvme_handle *h,
 
 		w->drv = d;
 		w->dev = dev;
-		err = gpu_worker_setup(w, *started);
-		if (err < 0) {
-			return -1;
+		w->hdl = h;
+		if (gpu) {
+			err = gpu_worker_setup(w, *started);
+			if (err < 0) {
+				return -1;
+			}
 		}
 		err = xnvme_queue_init(h->xdev, d->cfg.queue_depth, 0,
 		                       &w->queue);
@@ -1739,7 +1821,9 @@ handle_start(struct driver *d, struct nvme_device *dev, struct xnvme_handle *h,
 			pthread_attr_setaffinity_np(&attr, sizeof(set), &set);
 			attrp = &attr;
 		}
-		err = pthread_create(&w->thread, attrp, gpu_thread_main, w);
+		err = pthread_create(
+		        &w->thread, attrp,
+		        gpu ? gpu_thread_main : opends_cpu_thread_main, w);
 		if (attrp) {
 			pthread_attr_destroy(&attr);
 		}
@@ -1812,9 +1896,11 @@ workers_setup(struct driver *d)
 	int started = 0;
 	int rc;
 
-	rc = gpu_setup(d);
-	if (rc != 0) {
-		return rc;
+	if (driver_xdev(d, 0, OPENDS_MEM_GPU)) {
+		rc = gpu_setup(d);
+		if (rc != 0) {
+			return rc;
+		}
 	}
 
 	d->stop = false;
@@ -1824,7 +1910,10 @@ workers_setup(struct driver *d)
 		for (int hi = 0; hi < MAX_HANDLES; hi++) {
 			struct xnvme_handle *h = &dev->handles[hi];
 
-			h->n_workers = d->cfg.workers_per_drive[OPENDS_MEM_GPU];
+			h->n_workers = d->cfg.workers_per_drive[hi];
+			if (!h->n_workers) {
+				continue;
+			}
 			if (handle_start(d, dev, h, &started) < 0) {
 				goto fail;
 			}
@@ -1837,7 +1926,9 @@ workers_setup(struct driver *d)
 fail:
 	workers_stop(d);
 	workers_free(d);
-	gpu_teardown(d);
+	if (driver_xdev(d, 0, OPENDS_MEM_GPU)) {
+		gpu_teardown(d);
+	}
 	return -1;
 }
 
@@ -1854,7 +1945,9 @@ workers_teardown(struct driver *d)
 	}
 
 	workers_free(d);
-	gpu_teardown(d);
+	if (driver_xdev(d, 0, OPENDS_MEM_GPU)) {
+		gpu_teardown(d);
+	}
 
 	d->workers_ready = false;
 }
@@ -2125,9 +2218,12 @@ opends_driver_close(void)
 	for (int i = 0; i < drv->buf_count; i++) {
 		struct buf_entry *e = &drv->bufs[i];
 		if (e->owned)
-			buf_free_locked(drv, (void *)e->base);
+			buf_free_locked(drv, e->kind, (void *)e->base);
+		else if (e->kind == OPENDS_MEM_CPU)
+			devices_buf_unregister(drv, e->kind, (void *)e->base);
 	}
 	drv->buf_count = 0;
+	drv->n_cpu_bufs = 0;
 	runs_clear(drv);
 
 	while (drv->handles) {
@@ -2321,9 +2417,9 @@ opends_handle_deregister(opends_handle_t fh)
 /* ------------------------------------------------------------------ */
 
 static void *
-mem_alloc(struct driver *d, size_t size)
+mem_alloc(struct driver *d, enum opends_mem_kind kind, size_t size)
 {
-	if (!driver_xdev(d, 0, 0)) {
+	if (!driver_xdev(d, 0, kind)) {
 		return NULL;
 	}
 
@@ -2333,12 +2429,12 @@ mem_alloc(struct driver *d, size_t size)
 		return NULL;
 	}
 
-	void *buf = buf_alloc_locked(d, size);
+	void *buf = buf_alloc_locked(d, kind, size);
 	if (!buf) {
 		pthread_mutex_unlock(&d->reg_lock);
 		return NULL;
 	}
-	buf_insert(d, buf, size, true);
+	buf_insert(d, buf, size, true, kind);
 	pthread_mutex_unlock(&d->reg_lock);
 	return buf;
 }
@@ -2355,14 +2451,14 @@ opends_mem_alloc(size_t size, enum opends_mem_kind mem_kind, int ordinal,
 	if (!out || !size || !opends_mem_valid(mem_kind, ordinal)) {
 		return opends_err(OPENDS_INVALID_VALUE);
 	}
-	if (mem_kind != OPENDS_MEM_GPU) {
+	if (!driver_xdev(drv, 0, mem_kind)) {
 		return opends_err(OPENDS_MEMORY_TYPE_INVALID);
 	}
-	if (ordinal != drv->gpu_ordinal) {
+	if (ordinal != (mem_kind == OPENDS_MEM_GPU ? drv->gpu_ordinal : 0)) {
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
 	}
 
-	buf = mem_alloc(drv, size);
+	buf = mem_alloc(drv, mem_kind, size);
 	if (!buf) {
 		return opends_err(OPENDS_INTERNAL_ERROR);
 	}
@@ -2379,7 +2475,7 @@ opends_free(void *buf)
 	pthread_mutex_lock(&drv->reg_lock);
 	struct buf_entry *e = buf_find(drv, buf);
 	if (e && e->owned) {
-		buf_free_locked(drv, buf);
+		buf_free_locked(drv, e->kind, buf);
 		buf_remove(drv, e);
 	}
 	pthread_mutex_unlock(&drv->reg_lock);
@@ -2388,15 +2484,25 @@ opends_free(void *buf)
 opends_error_t
 opends_buf_register(const void *buf_base, size_t size, int flags)
 {
+	enum opends_mem_kind kind = OPENDS_MEM_GPU;
+
 	(void)flags;
 
 	if (!drv)
 		return opends_err(OPENDS_DRIVER_NOT_INITIALIZED);
-	if (!driver_xdev(drv, 0, 0)) {
+	if (!dev_xdev(&drv->devices[0])) {
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
 	}
 	if (!buf_base || !size)
 		return opends_err(OPENDS_INVALID_VALUE);
+	/* The accelerator is asked only when both memories are served. With
+	 * one, every buffer is that memory. */
+	if (!driver_xdev(drv, 0, OPENDS_MEM_GPU)) {
+		kind = OPENDS_MEM_CPU;
+	} else if (driver_xdev(drv, 0, OPENDS_MEM_CPU) &&
+	           !opends_accel->ptr_is_dev(buf_base)) {
+		kind = OPENDS_MEM_CPU;
+	}
 	if (size > UINTPTR_MAX - (uintptr_t)buf_base - drv->chunk_nbytes)
 		return opends_err(OPENDS_INVALID_VALUE);
 
@@ -2413,13 +2519,18 @@ opends_buf_register(const void *buf_base, size_t size, int flags)
 		return opends_err(OPENDS_INTERNAL_ERROR);
 	}
 
-	buf_chunks(drv, buf_base, size, &lo, &hi);
-	err = runs_acquire(drv, lo, hi);
+	/* CPU memory is registered as it is, since no chunk holds neighbours */
+	if (kind == OPENDS_MEM_CPU) {
+		err = devices_buf_register(drv, kind, (void *)buf_base, size);
+	} else {
+		buf_chunks(drv, buf_base, size, &lo, &hi);
+		err = runs_acquire(drv, lo, hi);
+	}
 	if (err < 0) {
 		pthread_mutex_unlock(&drv->reg_lock);
 		return opends_err(OPENDS_DEVICE_DRIVER_ERROR);
 	}
-	buf_insert(drv, buf_base, size, false);
+	buf_insert(drv, buf_base, size, false, kind);
 	pthread_mutex_unlock(&drv->reg_lock);
 	return opends_ok();
 }
@@ -2429,7 +2540,7 @@ opends_buf_deregister(const void *buf_base)
 {
 	if (!drv)
 		return opends_err(OPENDS_DRIVER_NOT_INITIALIZED);
-	if (!driver_xdev(drv, 0, 0)) {
+	if (!dev_xdev(&drv->devices[0])) {
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
 	}
 	if (!buf_base)
@@ -2447,9 +2558,14 @@ opends_buf_deregister(const void *buf_base)
 		pthread_mutex_unlock(&drv->reg_lock);
 		return opends_err(OPENDS_INVALID_VALUE);
 	}
-	buf_chunks(drv, e->base, e->length, &lo, &hi);
-	buf_remove(drv, e);
-	runs_release(drv, lo, hi);
+	if (e->kind == OPENDS_MEM_CPU) {
+		devices_buf_unregister(drv, e->kind, (void *)e->base);
+		buf_remove(drv, e);
+	} else {
+		buf_chunks(drv, e->base, e->length, &lo, &hi);
+		buf_remove(drv, e);
+		runs_release(drv, lo, hi);
+	}
 	pthread_mutex_unlock(&drv->reg_lock);
 	return opends_ok();
 }
@@ -2476,8 +2592,10 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 	/* A write inside the file's extents goes by DMA from its source and
 	 * takes no buffer. The others take one while the pool can give one;
 	 * the I/O thread takes one later otherwise. Pinning is an accelerator
-	 * call, so it is this thread's. */
-	bool to_file = write_to_file(is_write, fh);
+	 * call, so it is this thread's. A source in CPU memory is not staged,
+	 * and its write to a file goes through the file system. */
+	enum opends_mem_kind kind = buf_kind(d, buf_base);
+	bool to_file = kind == OPENDS_MEM_GPU && write_to_file(is_write, fh);
 	struct write_buf *buf = NULL;
 	bool dma = false;
 	if (to_file && size) {
@@ -2500,7 +2618,7 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 
 	pthread_mutex_lock(&d->submit_lock);
 	struct file_op *op =
-	        claim_slot_locked(d, &h->dev->handles[0], &w, &head);
+	        claim_slot_locked(d, &h->dev->handles[kind], &w, &head);
 	op->mode = FILE_OP_ASYNC;
 	op->is_write = is_write;
 	op->h = h;
@@ -2603,6 +2721,10 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 		return opends_err(OPENDS_INVALID_VALUE);
 	if (!d->workers_ready)
 		return opends_err(OPENDS_DEVICE_DRIVER_ERROR);
+	/* a stream orders I/O with the accelerator's work on a GPU buffer */
+	if (buf_kind(d, buf_base) == OPENDS_MEM_CPU) {
+		return opends_err(OPENDS_MEMORY_TYPE_INVALID);
+	}
 
 	opends_accel_stream_t cus = (opends_accel_stream_t)stream;
 	struct opends_stream *opends_stream = opends_stream_get(d, cus);
@@ -2630,7 +2752,8 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 		wfoff = *file_offset_p;
 		wboff = *buf_offset_p;
 		if (wsize && !opends_aisio_range_registered(
-		                     d, (uint8_t *)buf_base + wboff, wsize)) {
+		                     d, (uint8_t *)buf_base + wboff, wsize,
+		                     OPENDS_MEM_GPU)) {
 			werr = OPENDS_MEMORY_NOT_REGISTERED;
 		} else if (wsize) {
 			dma = write_by_dma(d, fh,
@@ -2666,8 +2789,8 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 	uint32_t head;
 
 	pthread_mutex_lock(&d->submit_lock);
-	struct file_op *op =
-	        claim_slot_locked(d, &h->dev->handles[0], &w, &head);
+	struct file_op *op = claim_slot_locked(
+	        d, &h->dev->handles[OPENDS_MEM_GPU], &w, &head);
 	op->mode = FILE_OP_STREAM;
 	op->is_write = is_write;
 	op->h = h;
@@ -2791,6 +2914,9 @@ opends_stream_register(opends_stream_t stream, unsigned flags)
 
 	if (!drv->workers_ready)
 		return opends_err(OPENDS_DEVICE_DRIVER_ERROR);
+	if (!driver_xdev(drv, 0, OPENDS_MEM_GPU)) {
+		return opends_err(OPENDS_IO_NOT_SUPPORTED);
+	}
 
 	opends_accel_stream_t cus = (opends_accel_stream_t)stream;
 
