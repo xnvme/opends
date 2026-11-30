@@ -149,7 +149,7 @@ stream_write_refused(const char *path, unsigned cu_flags, unsigned flags,
 {
 	const ssize_t want = -(ssize_t)OPENDS_DEVICE_DRIVER_ERROR;
 	opends_handle_t rfh = NULL;
-	void *gpu = opends_alloc(PAGE);
+	void *gpu = test_dev_alloc(PAGE);
 	char ro[PATH_MAX];
 	size_t sz = PAGE;
 	off_t fo = 0;
@@ -299,7 +299,7 @@ stream_write_empty(struct aisio_homi *a, unsigned flags, const char *label)
 	off_t fo = 100;
 	off_t bo = 0;
 	ssize_t bytes = -77;
-	void *gpu = opends_alloc(PAGE);
+	void *gpu = test_dev_alloc(PAGE);
 	opends_error_t oerr;
 	CUstream stream;
 	struct stat st;
@@ -479,7 +479,7 @@ stream_write_rounds(struct aisio_homi *a, unsigned flags, const char *label)
 	if (err < 0) {
 		return 1;
 	}
-	gpu = opends_alloc(size);
+	gpu = test_dev_alloc(size);
 	image = calloc(1, span);
 	err = posix_memalign((void **)&host, PAGE, span);
 	if (err != 0) {
@@ -573,7 +573,7 @@ stream_write_late_values(struct aisio_homi *a, unsigned flags,
 	if (err < 0) {
 		return 1;
 	}
-	gpu = opends_alloc(alloc);
+	gpu = test_dev_alloc(alloc);
 	image = malloc(alloc);
 	err = posix_memalign((void **)&host, PAGE, 4 * PAGE);
 	if (err != 0) {
@@ -696,7 +696,7 @@ stream_write_plugged(struct aisio_homi *a)
 		return 1;
 	}
 
-	gpu = opends_alloc(total);
+	gpu = test_dev_alloc(total);
 	image = malloc(total);
 	err = posix_memalign((void **)&host, PAGE, total);
 	if (err != 0) {

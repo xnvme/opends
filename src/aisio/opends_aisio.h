@@ -311,6 +311,7 @@ struct driver {
 
 	bool workers_ready;
 	opends_accel_ctx_t accel_ctx;
+	int gpu_ordinal; /* the accelerator of accel_ctx */
 
 	struct opends_stream streams[MAX_STREAMS];
 	int n_streams;

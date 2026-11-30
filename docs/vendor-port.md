@@ -2,8 +2,8 @@
 
 The aisio backend reads NVMe straight into GPU memory over xNVMe P2P DMA.
 Its only GPU dependency is a narrow runtime surface, `struct opends_accel_ops`
-in `src/accel/opends_accel.h`: context capture and binding, pinned-mapped host
-allocation, a host/device copy, a stream-ordered host callback, and a
+in `src/accel/opends_accel.h`: context capture, binding and device ordinal,
+pinned-mapped host allocation, a host/device copy, a stream-ordered host callback, and a
 deferred stream-ordered copy. The NVMe and extent code calls only through
 the active-ops pointer `opends_accel`, never a vendor symbol.
 

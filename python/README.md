@@ -39,7 +39,8 @@ object exposing `__cuda_array_interface__`, `__array_interface__`, a
 torch-style `data_ptr()`, the buffer protocol, or a `HostBuffer` from
 `opends.alloc`. All but a `HostBuffer` need `opends.register_buffer` first.
 `opends.alloc` is the backend's own allocator: host memory on ref,
-device memory on GPU backends.
+device memory of GPU 0 on GPU backends. `mem_kind=opends.MEM_CPU` asks
+for CPU memory, and `ordinal` names another GPU or NUMA node.
 
 `OpenDSFile` also takes a descriptor that is already open in place of a path,
 as the builtin `open()` does. Pass `closefd=False` to keep the descriptor

@@ -175,18 +175,40 @@ opends_handle_deregister(opends_handle_t fh)
 /*  Buffer allocation                                                  */
 /* ------------------------------------------------------------------ */
 
-void *
-opends_alloc(size_t size)
+opends_error_t
+opends_mem_alloc(size_t size, enum opends_mem_kind mem_kind, int ordinal,
+                 void **out)
 {
+	CUfileError_t err;
+	cudaError_t crc;
 	void *ptr;
-	if (cudaMalloc(&ptr, size) != cudaSuccess)
-		return NULL;
-	CUfileError_t err = cuFileBufRegister(ptr, size, 0);
+	int dev;
+
+	if (!out || !size || !opends_mem_valid(mem_kind, ordinal)) {
+		return opends_err(OPENDS_INVALID_VALUE);
+	}
+	if (mem_kind != OPENDS_MEM_GPU) {
+		return opends_err(OPENDS_MEMORY_TYPE_INVALID);
+	}
+	crc = cudaGetDevice(&dev);
+	if (crc != cudaSuccess) {
+		return opends_err_dev(OPENDS_DEVICE_DRIVER_ERROR, (int)crc);
+	}
+	if (ordinal != dev) {
+		return opends_err(OPENDS_DEVICE_NOT_FOUND);
+	}
+
+	crc = cudaMalloc(&ptr, size);
+	if (crc != cudaSuccess) {
+		return opends_err_dev(OPENDS_INTERNAL_ERROR, (int)crc);
+	}
+	err = cuFileBufRegister(ptr, size, 0);
 	if (err.err != CU_FILE_SUCCESS) {
 		cudaFree(ptr);
-		return NULL;
+		return from_cufile_error(err);
 	}
-	return ptr;
+	*out = ptr;
+	return opends_ok();
 }
 
 void

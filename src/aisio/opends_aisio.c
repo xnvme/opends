@@ -1723,6 +1723,9 @@ workers_setup(struct driver *d)
 	int rc = opends_accel->ctx_get(&d->accel_ctx);
 	if (rc != 0)
 		return rc;
+	rc = opends_accel->ctx_device(d->accel_ctx, &d->gpu_ordinal);
+	if (rc != 0)
+		return rc;
 	rc = opends_accel->load();
 	if (rc != 0)
 		return rc;
@@ -2277,27 +2280,54 @@ opends_handle_deregister(opends_handle_t fh)
 /*  Buffer allocation                                                 */
 /* ------------------------------------------------------------------ */
 
-void *
-opends_alloc(size_t size)
+static void *
+mem_alloc(struct driver *d, size_t size)
 {
-	if (!drv || !drv->devices[0].handles[0].xdev) {
+	if (!d->devices[0].handles[0].xdev) {
 		return NULL;
 	}
 
-	pthread_mutex_lock(&drv->reg_lock);
-	if (drv->buf_count >= MAX_BUF_ENTRIES) {
-		pthread_mutex_unlock(&drv->reg_lock);
+	pthread_mutex_lock(&d->reg_lock);
+	if (d->buf_count >= MAX_BUF_ENTRIES) {
+		pthread_mutex_unlock(&d->reg_lock);
 		return NULL;
 	}
 
-	void *buf = buf_alloc_locked(drv, size);
+	void *buf = buf_alloc_locked(d, size);
 	if (!buf) {
-		pthread_mutex_unlock(&drv->reg_lock);
+		pthread_mutex_unlock(&d->reg_lock);
 		return NULL;
 	}
-	buf_insert(drv, buf, size, true);
-	pthread_mutex_unlock(&drv->reg_lock);
+	buf_insert(d, buf, size, true);
+	pthread_mutex_unlock(&d->reg_lock);
 	return buf;
+}
+
+opends_error_t
+opends_mem_alloc(size_t size, enum opends_mem_kind mem_kind, int ordinal,
+                 void **out)
+{
+	void *buf;
+
+	if (!drv) {
+		return opends_err(OPENDS_DRIVER_NOT_INITIALIZED);
+	}
+	if (!out || !size || !opends_mem_valid(mem_kind, ordinal)) {
+		return opends_err(OPENDS_INVALID_VALUE);
+	}
+	if (mem_kind != OPENDS_MEM_GPU) {
+		return opends_err(OPENDS_MEMORY_TYPE_INVALID);
+	}
+	if (ordinal != drv->gpu_ordinal) {
+		return opends_err(OPENDS_DEVICE_NOT_FOUND);
+	}
+
+	buf = mem_alloc(drv, size);
+	if (!buf) {
+		return opends_err(OPENDS_INTERNAL_ERROR);
+	}
+	*out = buf;
+	return opends_ok();
 }
 
 void
