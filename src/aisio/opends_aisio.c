@@ -1570,16 +1570,6 @@ mask_nth_cpu(uint64_t mask, int n)
 	return -1;
 }
 
-/* The workers are split evenly over the devices, the first devices taking
- * what is left over. They are numbered device by device. */
-static int
-workers_of_device(const struct driver *d, int di)
-{
-	int base = d->cfg.n_io_threads / d->n_devices;
-
-	return base + (di < d->cfg.n_io_threads % d->n_devices ? 1 : 0);
-}
-
 static void
 workers_stop(struct driver *d)
 {
@@ -1641,7 +1631,7 @@ workers_free(struct driver *d)
 
 		for (int hi = 0; hi < dev->n_handles; hi++) {
 			handle_free(d, &dev->handles[hi],
-			            workers_of_device(d, di));
+			            d->cfg.workers_per_drive[OPENDS_MEM_GPU]);
 		}
 	}
 }
@@ -1726,6 +1716,8 @@ workers_setup(struct driver *d)
 	rc = opends_accel->ctx_device(d->accel_ctx, &d->gpu_ordinal);
 	if (rc != 0)
 		return rc;
+	if (opends_aisio_config_gpu(&d->cfg, d->gpu_ordinal) < 0)
+		return -1;
 	rc = opends_accel->load();
 	if (rc != 0)
 		return rc;
@@ -1742,8 +1734,8 @@ workers_setup(struct driver *d)
 	/* one more word for the kernel reads of each worker, then for each
 	 * op slot a write's turn and the landed word of every stage block */
 	size_t words_bytes = STREAM_WORDS_BYTES +
-	                     (size_t)d->cfg.n_io_threads * sizeof(uint32_t) +
-	                     (size_t)d->cfg.n_io_threads * FILE_OP_QUEUE_SIZE *
+	                     (size_t)d->cfg.n_workers * sizeof(uint32_t) +
+	                     (size_t)d->cfg.n_workers * FILE_OP_QUEUE_SIZE *
 	                             (1 + OPENDS_STAGE_BLOCKS) *
 	                             sizeof(uint32_t);
 	rc = opends_accel->host_alloc_mapped(words_bytes, &host, &dptr);
@@ -1757,7 +1749,7 @@ workers_setup(struct driver *d)
 	int started = 0;
 	for (int di = 0; di < d->n_devices; di++) {
 		struct nvme_device *dev = &d->devices[di];
-		int nw = workers_of_device(d, di);
+		int nw = d->cfg.workers_per_drive[OPENDS_MEM_GPU];
 
 		for (int hi = 0; hi < dev->n_handles; hi++) {
 			if (handle_start(d, dev, &dev->handles[hi], nw,
@@ -1997,8 +1989,8 @@ opends_driver_open(void)
 		free(d);
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
 	}
-	if (opends_aisio_config_devices(&d->cfg, d->n_devices) < 0 ||
-	    mounts_read(d) < 0) {
+	opends_aisio_config_devices(&d->cfg, d->n_devices);
+	if (mounts_read(d) < 0) {
 		free(d);
 		return opends_err(OPENDS_FS_SETUP_ERROR);
 	}
