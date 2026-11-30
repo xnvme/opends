@@ -232,7 +232,7 @@ The AiSIO backend reads its configuration from environment variables at
 `opends_driver_open`. Values that are out of range, or not a number, fail
 the open. The devices are not configured here. The driver takes them from
 the multi-process runtime the homi server created, so the homi command line
-is the only place that lists them. A group of more than 15 devices fails the
+is the only place that lists them. A group of more than 16 devices fails the
 open.
 
 - `OPENDS_HOMI_MNT`, `OPENDS_HOMI_MNT_<n>`: Mountpoint of the filesystem on a
@@ -247,12 +247,28 @@ open.
   OpenDS does not check that a mount is on the device of its variable. With a
   mount given to another device, or with a mount of a partition, a read
   returns blocks of another file system and a write by DMA overwrites them.
-- `OPENDS_AISIO_IO_THREADS`: Total number of internal IO worker threads.
-  Default 1, or the device count when that is larger. Driver open creates one
-  NVMe queue per worker and splits the workers evenly over the devices, the
-  first devices taking what is left over, so a worker serves one device. The
-  workers are numbered device by device. The open fails when the workers are
-  fewer than the devices, since a device with no worker cannot be read.
+- `OPENDS_AISIO_WORKERS_PER_DRIVE`: The I/O worker threads each drive runs,
+  one count per memory. Each worker owns one NVMe queue on its drive.
+
+  ```
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=1   # the default
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=2
+  ```
+
+  `gpu0` is CUDA device 0, the ordinal the process sees. The second line
+  runs two workers per drive for GPU buffers, so four drives are eight
+  threads and eight queues. `gpu` alone is the GPU of the context that is
+  current at open, for launchers that share one environment across ranks.
+  A `gpu<k>` key for another GPU than the one of the current context fails
+  the open until multi-GPU is supported. A dual-port drive is two
+  controllers to the group and gets the workers twice. A count of 0 gives
+  a memory no workers, and the GPU needs at least one.
+- `OPENDS_AISIO_IO_THREADS`: Deprecated, use
+  `OPENDS_AISIO_WORKERS_PER_DRIVE`. The total number of GPU workers of the
+  process, 1 to 15. Every drive runs the total divided by the number of
+  drives, as with `gpu=<count>`, and the open fails when the total is not a
+  multiple of the number of drives. When both variables are set, the open
+  fails unless they give the same number of GPU workers.
 - `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 256. Above
   depth 1, a read of several commands that does not start where the last
   read on its drive ended waits until the reads before it are off that
@@ -268,8 +284,8 @@ open.
 - `OPENDS_AISIO_CPU_MASK`: Hex mask of CPUs for the workers (e.g. `0xf0`).
   Each worker gets a one-CPU affinity via `pthread_attr_setaffinity_np(3)`:
   worker i takes set bit i mod popcount, so a mask with fewer bits than
-  `OPENDS_AISIO_IO_THREADS` pins more than one worker to a CPU. Unset or `0`
-  leaves placement to the scheduler.
+  there are workers pins more than one worker to a CPU. Unset or `0` leaves
+  placement to the scheduler.
 - `OPENDS_AISIO_IDLE_SPIN`: How long an idle IO worker keeps yielding after
   its last activity before it naps, in microseconds. Default 200. `0` naps at
   once. `busy` never yields or naps: the worker polls flat out and holds a CPU

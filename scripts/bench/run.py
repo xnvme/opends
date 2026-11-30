@@ -5,7 +5,7 @@
 Every suite sweeps its own knob grid into cijoe-output-bench/<suite>/.
 cufile has no knobs: its sweep is the singleton, one run of the whole suite.
 opends runs the config list in scripts/bench/sweep.toml. --full-sweep runs the
-whole io_threads x queue_depth x assume_aligned_only x idle_spin x
+whole workers_per_drive x queue_depth x assume_aligned_only x idle_spin x
 read_admission cross product instead, --sweep-file swaps in another list, and
 the knob flags sweep the values they name, each knob they leave out at its
 aisio default.
@@ -48,15 +48,15 @@ BACKEND_MODES = {"cufile": ["sync", "stream"]}
 
 DEFAULT_CONFIGS = Path(__file__).resolve().parent / "sweep.toml"
 
-GRID_AXES = {"io_threads": [1, 2, 4, 8],
+GRID_AXES = {"workers_per_drive": [1, 2, 4, 8],
              "queue_depth": [1, 2, 4, 8, 16, 32, 64, 128, 256, 512],
              "assume_aligned_only": [0, 1],
              "idle_spin": [0, 200, "busy"],
              "read_admission": [1, 0]}
 
 # The aisio defaults. A knob the flags leave out sweeps this one value, so
-# --io-threads 1 is one leg, not a plane.
-KNOB_DEFAULTS = {"io_threads": 1, "queue_depth": 256,
+# --workers-per-drive 1 is one leg, not a plane.
+KNOB_DEFAULTS = {"workers_per_drive": 1, "queue_depth": 256,
                  "assume_aligned_only": 0, "idle_spin": 200,
                  "read_admission": 1}
 
@@ -117,9 +117,9 @@ def _axis_configs(axes, modes, datasets):
     for r in axes["read_admission"]:
         for s in axes["idle_spin"]:
             for a in axes["assume_aligned_only"]:
-                for t in axes["io_threads"]:
+                for t in axes["workers_per_drive"]:
                     for q in axes["queue_depth"]:
-                        yield {"io_threads": t, "queue_depth": q,
+                        yield {"workers_per_drive": t, "queue_depth": q,
                                "assume_aligned_only": a, "idle_spin": s,
                                "read_admission": r,
                                "datasets": datasets, "mode": modes}
@@ -130,13 +130,13 @@ def _leg_name(p):
     if p.get("name"):
         return p["name"]
     s = p["idle_spin"]
-    return (f"t{p['io_threads']}_q{p['queue_depth']}"
+    return (f"w{p['workers_per_drive']}_q{p['queue_depth']}"
             + ("_aligned" if p["assume_aligned_only"] else "")
             + ("_busy" if s == "busy" else f"_spin{s}" if s != 200 else "")
             + ("" if p.get("read_admission", 1) else "_noadmit"))
 
 
-CONFIG_KEYS = {"io_threads", "queue_depth", "datasets", "mode",
+CONFIG_KEYS = {"workers_per_drive", "queue_depth", "datasets", "mode",
                "assume_aligned_only", "idle_spin", "read_admission", "name"}
 
 
@@ -156,7 +156,7 @@ def _file_configs(path, fail):
         unknown = set(p) - CONFIG_KEYS
         if unknown:
             fail(f"{where} has unknown keys {', '.join(sorted(unknown))}")
-        for key in ("io_threads", "queue_depth", "assume_aligned_only"):
+        for key in ("workers_per_drive", "queue_depth", "assume_aligned_only"):
             v = p.get(key)
             # a bool passes isinstance(int), and reaches aisio as "True"
             if isinstance(v, bool) or not isinstance(v, int):
@@ -208,17 +208,17 @@ def _run_opends(args, modes, datasets, configs):
                   out=f"{out}/_setup")
     try:
         for i, (p, steps) in enumerate(plan, 1):
-            t, q = p["io_threads"], p["queue_depth"]
+            t, q = p["workers_per_drive"], p["queue_depth"]
             a = p["assume_aligned_only"]
             s = p["idle_spin"]
             r = p["read_admission"]
             os.environ["OPENDS_AISIO_READ_ADMISSION"] = str(r)
             os.environ["OPENDS_AISIO_IDLE_SPIN"] = str(s)
-            os.environ["OPENDS_AISIO_IO_THREADS"] = str(t)
+            os.environ["OPENDS_AISIO_WORKERS_PER_DRIVE"] = f"gpu={t}"
             os.environ["OPENDS_AISIO_QUEUE_DEPTH"] = str(q)
             os.environ["OPENDS_AISIO_ASSUME_ALIGNED_ONLY"] = str(a)
             leg = _leg_name(p)
-            print(f"\n=== opends [{i}/{len(plan)}] io_threads={t} queue_depth={q} "
+            print(f"\n=== opends [{i}/{len(plan)}] workers_per_drive={t} queue_depth={q} "
                   f"assume_aligned_only={a} idle_spin={s} read_admission={r}"
                   f": {', '.join(steps)} ===", flush=True)
             rc = run_cijoe(suite, "meta", *steps, out=f"{out}/{leg}",
@@ -274,7 +274,7 @@ parser.add_argument("--out", default="cijoe-output-bench",
 grid = parser.add_argument_group("opends sweep configs")
 which = grid.add_mutually_exclusive_group()
 which.add_argument("--full-sweep", action="store_true",
-                   help="Sweep the whole io_threads x queue_depth x "
+                   help="Sweep the whole workers_per_drive x queue_depth x "
                         "assume_aligned_only x idle_spin x read_admission "
                         "cross product instead of the config list.")
 which.add_argument("--sweep-file", metavar="FILE",
@@ -283,8 +283,9 @@ which.add_argument("--sweep-file", metavar="FILE",
                         "states every aisio knob, and may narrow "
                         "datasets and mode, so a costly dataset runs only "
                         "where its own optimum is.")
-grid.add_argument("--io-threads", type=_int_list, metavar="LIST",
-                  help="Comma-separated OPENDS_AISIO_IO_THREADS values to "
+grid.add_argument("--workers-per-drive", type=_int_list, metavar="LIST",
+                  help="Comma-separated worker counts for each drive "
+                       "(OPENDS_AISIO_WORKERS_PER_DRIVE=gpu=<n>) to "
                        "sweep instead of the config list. Any knob flag "
                        "switches to that mode, where the knobs left out sit "
                        "at their aisio default, 1 here. Datasets and mode "
