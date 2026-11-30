@@ -11,6 +11,9 @@ doc: |
   qublk needs liburing and the ublk kernel headers, and running it
   needs the ublk_drv module loaded.
 
+  [xnvme] meson_args in the target's config, when set, are meson options
+  for the build, such as the ones that select its HIP backend.
+
   Assumes the OpenDS tree has been synced to the target (setup_deps.py
   does this).
 
@@ -25,4 +28,4 @@ doc: |
 steps:
   - name: setup_xnvme
     run: |
-      '{{ config.test.repo_path }}/tasks/steps/setup_meson_dep.sh' '{{ config.xnvme.repository.remote }}' '{{ config.xnvme.repository.ref }}' '{{ config.deps.src_root }}/xnvme' '{{ config.deps.build_root }}/xnvme-build' '{{ config.deps.install_prefix | default("/usr/local") }}'
+      '{{ config.test.repo_path }}/tasks/steps/setup_meson_dep.sh' '{{ config.xnvme.repository.remote }}' '{{ config.xnvme.repository.ref }}' '{{ config.deps.src_root }}/xnvme' '{{ config.deps.build_root }}/xnvme-build' '{{ config.deps.install_prefix | default("/usr/local") }}' {{ config.xnvme.meson_args | default("") }}
