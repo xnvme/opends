@@ -911,7 +911,8 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
  * marker behind them on the default stream. The file system reads a hole as
  * zeros and counts it. A stream read has no such fill. */
 static int
-zero_fill(struct io_worker *w, struct file_op *op, uint8_t *dst, size_t nbytes)
+gpu_zero_fill(struct io_worker *w, struct file_op *op, uint8_t *dst,
+              size_t nbytes)
 {
 	struct kernel_read *k = &w->kread;
 	int err;
@@ -1165,8 +1166,45 @@ retire_read(struct nvme_device *dev, struct file_op *op)
 	pthread_mutex_unlock(&dev->admit_lock);
 }
 
-static void
-submit_io_op(struct io_worker *w, struct file_op *op)
+/* Plan a PENDING op and have its read admitted. Returns true while the op
+ * has to stay pending: for its map, or for the drive to take it. */
+bool
+opends_aisio_plan_op(struct io_worker *w, struct file_op *op)
+{
+	bool behind;
+
+	if (!op->planned && !op->is_write) {
+		/* behind the waiting read it waits its turn: no lease yet */
+		pthread_mutex_lock(&w->dev->admit_lock);
+		behind = op->ticket > w->dev->waiting_ticket;
+		pthread_mutex_unlock(&w->dev->admit_lock);
+		if (behind) {
+			return true;
+		}
+	}
+	if (!op->planned) {
+		op->chunks_remaining = 0;
+		op->bounces_outstanding = 0;
+		op->bytes_acc = 0;
+		op->err = 0;
+		op->n_bounces = 0;
+		op->fill = false;
+		op->held = false;
+		op->planned = true;
+		plan_io_op(w, op);
+		if (!op->planned) {
+			return true;
+		}
+	}
+	return !op->err && !op->is_write && op->plan.spans &&
+	       !admit_read(w, op);
+}
+
+/* Send the commands of a planned op. fill gives a read the zeros of a part
+ * no extent covers. */
+void
+opends_aisio_submit_op(struct io_worker *w, struct file_op *op,
+                       worker_fill_fn fill)
 {
 	struct nvme_device *dev = w->dev;
 	struct io_plan *p = &op->plan;
@@ -1194,8 +1232,8 @@ submit_io_op(struct io_worker *w, struct file_op *op)
 		if (span_start >= span_end)
 			continue;
 		if (span_start > covered &&
-		    zero_fill(w, op, dst_base + (covered - req_start),
-		              span_start - covered) < 0)
+		    fill(w, op, dst_base + (covered - req_start),
+		         span_start - covered) < 0)
 			goto out;
 		covered = span_end;
 
@@ -1206,7 +1244,7 @@ submit_io_op(struct io_worker *w, struct file_op *op)
 		size_t remaining = span_end - span_start;
 
 		if (e->flag & XAL_EXTENT_UNWRITTEN) {
-			err = zero_fill(w, op, abs_dst, remaining);
+			err = fill(w, op, abs_dst, remaining);
 			if (err < 0) {
 				goto out;
 			}
@@ -1257,8 +1295,8 @@ submit_io_op(struct io_worker *w, struct file_op *op)
 			file_end = XNVME_MIN_U64(req_end, (uint64_t)st.st_size);
 		}
 		if (file_end > covered) {
-			zero_fill(w, op, dst_base + (covered - req_start),
-			          file_end - covered);
+			fill(w, op, dst_base + (covered - req_start),
+			     file_end - covered);
 		}
 	}
 out:
@@ -1282,7 +1320,7 @@ park_gate_cb(void *arg)
 }
 
 static int
-run_bounce_copies(struct file_op *op)
+gpu_bounce_copies(struct file_op *op)
 {
 	for (int i = 0; i < op->n_bounces; i++) {
 		if (opends_accel->copy(op->bounces[i].dst, op->bounces[i].src,
@@ -1317,12 +1355,33 @@ release_extents(struct file_op *op)
 	}
 }
 
-static void
-complete_read_op(struct file_op *op)
+/* Count an op whose commands are done out of its extents and of the admitted
+ * reads. What is left of it then needs no drive, so this may come before the
+ * op completes, and again when it does. Returns what the op reports: the
+ * bytes it moved, or its error negated. */
+ssize_t
+opends_aisio_retire_op(struct file_op *op)
 {
-	release_extents(op);
+	off_t page, lo, hi;
 
-	ssize_t n = op->err ? -(ssize_t)op->err : (ssize_t)op->bytes_acc;
+	/* the kernel did not see a write by DMA: the cached pages it touched
+	 * are old, and only whole pages are dropped */
+	if (op->held && op->is_write) {
+		page = sysconf(_SC_PAGESIZE);
+		lo = op->wr.file_offset & ~(page - 1);
+		hi = (op->wr.file_offset + (off_t)op->wr.size + page - 1) &
+		     ~(page - 1);
+		posix_fadvise(op->h->fd, lo, hi - lo, POSIX_FADV_DONTNEED);
+	}
+	release_extents(op);
+	retire_read(op->h->dev, op);
+	return op->err ? -(ssize_t)op->err : (ssize_t)op->bytes_acc;
+}
+
+static void
+gpu_complete_read(struct file_op *op)
+{
+	ssize_t n = opends_aisio_retire_op(op);
 
 	if (op->mode == FILE_OP_STREAM) {
 		struct opends_stream *s = op->u.stream.opends_stream;
@@ -1337,7 +1396,7 @@ complete_read_op(struct file_op *op)
 		return;
 	}
 
-	if (!op->err && run_bounce_copies(op) < 0)
+	if (!op->err && gpu_bounce_copies(op) < 0)
 		n = -(ssize_t)OPENDS_DEVICE_DRIVER_ERROR;
 
 	opends_aisio_future_complete(op->u.async.future, n);
@@ -1367,35 +1426,13 @@ write_is_staged(const struct file_op *op)
  * that waits for a buffer, or an op that waits for its map, for the kernel
  * read buffer or to be admitted. */
 static bool
-dispatch_pending(struct io_worker *w, struct file_op *op)
+gpu_dispatch(struct io_worker *w, struct file_op *op)
 {
-	bool behind;
-
 	if (write_is_staged(op)) {
 		return opends_dispatch_write(w, op);
 	}
-	if (!op->planned && !op->is_write) {
-		/* behind the waiting read it waits its turn: no lease yet */
-		pthread_mutex_lock(&w->dev->admit_lock);
-		behind = op->ticket > w->dev->waiting_ticket;
-		pthread_mutex_unlock(&w->dev->admit_lock);
-		if (behind) {
-			return true;
-		}
-	}
-	if (!op->planned) {
-		op->chunks_remaining = 0;
-		op->bounces_outstanding = 0;
-		op->bytes_acc = 0;
-		op->err = 0;
-		op->n_bounces = 0;
-		op->fill = false;
-		op->held = false;
-		op->planned = true;
-		plan_io_op(w, op);
-		if (!op->planned) {
-			return true;
-		}
+	if (opends_aisio_plan_op(w, op)) {
+		return true;
 	}
 	if (!op->err && op->plan.kernel) {
 		if (w->kread.broken) {
@@ -1404,9 +1441,6 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 			/* the buffer is in use: stay pending */
 			return true;
 		}
-	}
-	if (!op->err && !op->is_write && op->plan.spans && !admit_read(w, op)) {
-		return true;
 	}
 	__atomic_store_n(&op->state, FILE_OP_IN_FLIGHT, __ATOMIC_RELEASE);
 	if (op->err) {
@@ -1417,16 +1451,14 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 		                         op->plan.req_end - op->plan.req_start,
 		                         op->plan.req_start);
 	} else {
-		submit_io_op(w, op);
+		opends_aisio_submit_op(w, op, gpu_zero_fill);
 	}
 	return false;
 }
 
 static void
-reap_in_flight(struct io_worker *w, struct file_op *op)
+gpu_reap(struct io_worker *w, struct file_op *op)
 {
-	off_t page, lo, hi;
-
 	if (write_is_staged(op)) {
 		opends_write_poll(w, op);
 		return;
@@ -1437,20 +1469,10 @@ reap_in_flight(struct io_worker *w, struct file_op *op)
 	if (op->chunks_remaining || op->bounces_outstanding) {
 		return;
 	}
-	/* the kernel did not see a write by DMA: the cached pages it touched
-	 * are old, and only whole pages are dropped */
-	if (op->held && op->is_write) {
-		page = sysconf(_SC_PAGESIZE);
-		lo = op->wr.file_offset & ~(page - 1);
-		hi = (op->wr.file_offset + (off_t)op->wr.size + page - 1) &
-		     ~(page - 1);
-		posix_fadvise(op->h->fd, lo, hi - lo, POSIX_FADV_DONTNEED);
-	}
 	/* the fill needs no extents or drive, and may wait for a stream */
-	release_extents(op);
-	retire_read(w->dev, op);
+	opends_aisio_retire_op(op);
 	if (fill_landed(w, op)) {
-		complete_read_op(op);
+		gpu_complete_read(op);
 	}
 }
 
@@ -1477,20 +1499,31 @@ poll_stream_pending(struct io_worker *w, struct file_op *op)
 		if ((int32_t)(gate - 2 * op->u.stream.seq) < 0)
 			return true;
 	}
-	return dispatch_pending(w, op);
+	return gpu_dispatch(w, op);
 }
 
-static void *
-io_thread_main(void *arg)
+/* A PENDING op of a GPU worker: a stream op waits for its stream. */
+static bool
+gpu_pending(struct io_worker *w, struct file_op *op)
 {
-	struct io_worker *w = arg;
+	if (op->mode == FILE_OP_STREAM) {
+		return poll_stream_pending(w, op);
+	}
+	return gpu_dispatch(w, op);
+}
+
+/* The loop of a worker's thread, until the driver stops. dispatch starts a
+ * PENDING op and says whether it has to stay pending. reap polls one in
+ * flight. */
+void
+opends_aisio_worker_loop(struct io_worker *w, worker_dispatch_fn dispatch,
+                         worker_reap_fn reap)
+{
 	struct driver *d = w->drv;
 	uint64_t idle_spin_ns = (uint64_t)d->cfg.idle_spin_us * 1000;
 	uint64_t spin_until_ns = 0;
 	bool busy_spin = d->cfg.busy_spin;
 	bool stay_hot = true;
-
-	opends_accel->ctx_set(d->accel_ctx);
 
 	for (;;) {
 		bool busy = false;
@@ -1502,18 +1535,11 @@ io_thread_main(void *arg)
 			        &w->file_op_queue[i & FILE_OP_QUEUE_MASK];
 			switch (__atomic_load_n(&op->state, __ATOMIC_ACQUIRE)) {
 			case FILE_OP_PENDING:
-				switch (op->mode) {
-				case FILE_OP_ASYNC:
-					if (dispatch_pending(w, op))
-						busy = true;
-					break;
-				case FILE_OP_STREAM:
-					if (poll_stream_pending(w, op))
-						busy = true;
-					break;
+				if (dispatch(w, op)) {
+					busy = true;
 				}
 				break;
-			case FILE_OP_IN_FLIGHT: reap_in_flight(w, op); break;
+			case FILE_OP_IN_FLIGHT: reap(w, op); break;
 			default: break;
 			}
 		}
@@ -1557,7 +1583,15 @@ io_thread_main(void *arg)
 			}
 		}
 	}
+}
 
+static void *
+gpu_thread_main(void *arg)
+{
+	struct io_worker *w = arg;
+
+	opends_accel->ctx_set(w->drv->accel_ctx);
+	opends_aisio_worker_loop(w, gpu_pending, gpu_reap);
 	return NULL;
 }
 
@@ -1568,6 +1602,50 @@ mask_nth_cpu(uint64_t mask, int n)
 		if (((mask >> cpu) & 1) && n-- == 0)
 			return cpu;
 	return -1;
+}
+
+/* What a GPU worker holds besides its queue: the words and descriptors its
+ * writes are staged with, its marker word and the buffer of its kernel
+ * reads. idx is its place among the workers. Returns 0, or -1 with what it
+ * got left for gpu_worker_teardown. */
+static int
+gpu_worker_setup(struct io_worker *w, int idx)
+{
+	struct driver *d = w->drv;
+	size_t word = MAX_STREAMS + (size_t)idx;
+	int err;
+
+	err = opends_write_words_setup(d, w, idx);
+	if (err < 0) {
+		return -1;
+	}
+	err = posix_memalign(&w->edge_buf, OPENDS_DIRECT_ALIGN,
+	                     OPENDS_DIRECT_ALIGN);
+	if (err != 0) {
+		w->edge_buf = NULL;
+		return -1;
+	}
+	w->kread.word = (uint32_t *)d->stream_words_host + word;
+	w->kread.word_dptr = d->stream_words_dptr + word * sizeof(uint32_t);
+	if (!d->cfg.assume_aligned_only) {
+		err = opends_kernel_read_setup(w);
+		if (err < 0) {
+			return -1;
+		}
+	}
+	return 0;
+}
+
+static void
+gpu_worker_teardown(struct io_worker *w)
+{
+	opends_kernel_read_teardown(w);
+	free(w->edge_buf);
+	w->edge_buf = NULL;
+	if (w->descs) {
+		opends_accel->host_free(w->descs);
+		w->descs = NULL;
+	}
 }
 
 static void
@@ -1610,13 +1688,7 @@ handle_free(struct driver *d, struct handle *h, int nw)
 			xnvme_queue_term(w->queue);
 			w->queue = NULL;
 		}
-		opends_kernel_read_teardown(w);
-		free(w->edge_buf);
-		w->edge_buf = NULL;
-		if (w->descs) {
-			opends_accel->host_free(w->descs);
-			w->descs = NULL;
-		}
+		gpu_worker_teardown(w);
 	}
 	free(h->workers);
 	h->workers = NULL;
@@ -1651,30 +1723,14 @@ handle_start(struct driver *d, struct nvme_device *dev, struct handle *h,
 	}
 	for (int i = 0; i < nw; i++) {
 		struct io_worker *w = &h->workers[i];
-		size_t word = MAX_STREAMS + (size_t)*started;
 		pthread_attr_t attr;
 		pthread_attr_t *attrp = NULL;
 
 		w->drv = d;
 		w->dev = dev;
-		err = opends_write_words_setup(d, w, *started);
+		err = gpu_worker_setup(w, *started);
 		if (err < 0) {
 			return -1;
-		}
-		err = posix_memalign(&w->edge_buf, OPENDS_DIRECT_ALIGN,
-		                     OPENDS_DIRECT_ALIGN);
-		if (err != 0) {
-			w->edge_buf = NULL;
-			return -1;
-		}
-		w->kread.word = (uint32_t *)d->stream_words_host + word;
-		w->kread.word_dptr =
-		        d->stream_words_dptr + word * sizeof(uint32_t);
-		if (!d->cfg.assume_aligned_only) {
-			err = opends_kernel_read_setup(w);
-			if (err < 0) {
-				return -1;
-			}
 		}
 		err = xnvme_queue_init(h->xdev, d->cfg.queue_depth, 0,
 		                       &w->queue);
@@ -1692,7 +1748,7 @@ handle_start(struct driver *d, struct nvme_device *dev, struct handle *h,
 			pthread_attr_setaffinity_np(&attr, sizeof(set), &set);
 			attrp = &attr;
 		}
-		err = pthread_create(&w->thread, attrp, io_thread_main, w);
+		err = pthread_create(&w->thread, attrp, gpu_thread_main, w);
 		if (attrp) {
 			pthread_attr_destroy(&attr);
 		}
@@ -1705,10 +1761,11 @@ handle_start(struct driver *d, struct nvme_device *dev, struct handle *h,
 	return 0;
 }
 
-/* Returns 0 on success; on failure, the dev_err to report (vendor code or
- * -1). */
+/* The accelerator's part of the driver: the context its workers run in, its
+ * kernels, and the words that streams and workers signal through. Returns
+ * 0, or on failure the dev_err to report (vendor code or -1). */
 static int
-workers_setup(struct driver *d)
+gpu_setup(struct driver *d)
 {
 	int rc = opends_accel->ctx_get(&d->accel_ctx);
 	if (rc != 0)
@@ -1744,9 +1801,31 @@ workers_setup(struct driver *d)
 	memset(host, 0, words_bytes);
 	d->stream_words_host = host;
 	d->stream_words_dptr = dptr;
+	return 0;
+}
+
+static void
+gpu_teardown(struct driver *d)
+{
+	opends_write_buf_teardown(d);
+	opends_accel->host_free(d->stream_words_host);
+	d->stream_words_host = NULL;
+}
+
+/* Returns 0 on success; on failure, the dev_err to report (vendor code or
+ * -1). */
+static int
+workers_setup(struct driver *d)
+{
+	int started = 0;
+	int rc;
+
+	rc = gpu_setup(d);
+	if (rc != 0) {
+		return rc;
+	}
 
 	d->stop = false;
-	int started = 0;
 	for (int di = 0; di < d->n_devices; di++) {
 		struct nvme_device *dev = &d->devices[di];
 		int nw = d->cfg.workers_per_drive[OPENDS_MEM_GPU];
@@ -1765,8 +1844,7 @@ workers_setup(struct driver *d)
 fail:
 	workers_stop(d);
 	workers_free(d);
-	opends_accel->host_free(d->stream_words_host);
-	d->stream_words_host = NULL;
+	gpu_teardown(d);
 	return -1;
 }
 
@@ -1783,10 +1861,7 @@ workers_teardown(struct driver *d)
 	}
 
 	workers_free(d);
-	opends_write_buf_teardown(d);
-
-	opends_accel->host_free(d->stream_words_host);
-	d->stream_words_host = NULL;
+	gpu_teardown(d);
 
 	d->workers_ready = false;
 }
