@@ -61,7 +61,7 @@ jobs:
     uses: ./.github/workflows/run-on-nvme-cuda.yml
     with:
       name: bench
-      run: scripts/bench/run.py --suite opends --io-threads 1
+      run: scripts/bench/run.py --suite opends --workers-per-drive 1
       teardown: tasks/bench_opends.yaml homi_stack_down cpu_governor_restore
       report: true
       timeout-minutes: 1500
@@ -72,7 +72,7 @@ jobs:
     uses: ./.github/workflows/run-on-nvme-cuda.yml
     with:
       name: bench-cufile
-      run: scripts/bench/run.py --suite cufile --suite opends --io-threads 1
+      run: scripts/bench/run.py --suite cufile --suite opends --workers-per-drive 1
       teardown: tasks/bench_opends.yaml homi_stack_down cpu_governor_restore
       report: true
       timeout-minutes: 1500

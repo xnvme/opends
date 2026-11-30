@@ -92,7 +92,7 @@ class Workflow(unittest.TestCase):
             ("check", cijoe % "check" + "tasks/test.yaml check_stack_down", None),
             (None, "scripts/setup_deps.py", None),
             (None, "scripts/build.py", None),
-            (None, "scripts/bench/run.py --suite opends --io-threads 1", None),
+            (None, "scripts/bench/run.py --suite opends --workers-per-drive 1", None),
             (None, "scripts/bench/report.py", None),
             (None, "scripts/bench/results.py", None),
             (None, cijoe % "teardown" + "tasks/bench_opends.yaml homi_stack_down "
