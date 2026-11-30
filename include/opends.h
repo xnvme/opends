@@ -226,6 +226,14 @@ OPENDS_API void opends_free(void *buf);
  * chunks the range falls in (2 MiB on NVIDIA GPUs), so any base and
  * size work and buffers in one chunk share its mapping; I/O outside
  * the registered range is refused with OPENDS_MEMORY_NOT_REGISTERED.
+ *
+ * With CPU workers (OPENDS_AISIO_WORKERS_PER_DRIVE) the aisio backend
+ * also takes a buffer in CPU memory. A driver with GPU and CPU workers
+ * tells the two apart by asking the accelerator, and a driver with
+ * workers for one memory takes every buffer as that memory. It registers
+ * a CPU buffer for the drives as it is, so base and size have to be
+ * multiples of what the drives map (a page, or a hugepage where the
+ * drive is attached without an IOMMU).
  */
 OPENDS_API opends_error_t opends_buf_register(const void *buf_base, size_t size,
                                               int flags);
@@ -292,7 +300,11 @@ OPENDS_API ssize_t opends_sync_write(opends_handle_t fh, const void *buf_base,
  * and for a write of more than 64 write buffers, a kernel on the stream
  * reads the values when the stream reaches the write.
  *
- * Backend limits (aisio): at most 8192 streams may be registered at
+ * Backend limits (aisio): the stream calls take GPU buffers only.
+ * opends_stream_read and opends_stream_write return
+ * OPENDS_MEMORY_TYPE_INVALID for a buffer in CPU memory, and
+ * opends_stream_register returns OPENDS_IO_NOT_SUPPORTED when the driver
+ * has no GPU workers. At most 8192 streams may be registered at
  * once; opends_stream_register returns OPENDS_INTERNAL_ERROR past that.
  * Each I/O worker holds at most 1024 operations in flight; a full queue
  * applies back-pressure rather than failing. A stream write that the backend

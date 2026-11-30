@@ -23,7 +23,7 @@ struct aisio_config {
 	/* workers every drive runs for a memory, 0 where it serves none */
 	int workers_per_drive[AISIO_CONFIG_MEMS];
 	int gpu_ordinal; /* the GPU a gpu<k> key names, -1 if none */
-	int n_workers;   /* every worker of the process */
+	int n_workers;   /* every worker of the process, of both memories */
 	uint32_t queue_depth;
 	uint32_t idle_spin_us;
 	bool busy_spin;
