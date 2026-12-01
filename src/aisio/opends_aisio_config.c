@@ -22,6 +22,7 @@
 #define ENV_HOST_HEAP_MB "OPENDS_AISIO_HOST_HEAP_MB"
 #define ENV_DEVICE_HEAP_MB "OPENDS_AISIO_DEVICE_HEAP_MB"
 #define ENV_RAW_BLOCK "OPENDS_AISIO_RAW_BLOCK"
+#define ENV_LAYOUT_LEASE "OPENDS_AISIO_LAYOUT_LEASE"
 #define ENV_WRITE_BUF_MB "OPENDS_AISIO_WRITE_BUF_MB"
 #define ENV_WRITE_BUFS "OPENDS_AISIO_WRITE_BUFS"
 #define DEFAULT_HOMI_ID 1
@@ -111,6 +112,9 @@ opends_aisio_config_read(struct aisio_config *cfg)
 
 	const char *raw = getenv(ENV_RAW_BLOCK);
 	cfg->raw_block_enabled = raw && raw[0] && raw[0] != '0';
+
+	const char *layout = getenv(ENV_LAYOUT_LEASE);
+	cfg->layout_lease = layout && layout[0] && layout[0] != '0';
 
 	/* Raw block mode runs without a filesystem; a file then fails at its
 	 * registration. */

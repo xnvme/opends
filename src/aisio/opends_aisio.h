@@ -95,6 +95,7 @@ struct registered_file {
 	pthread_mutex_t lock; /* orders the map again against acquires */
 	uint32_t wr_started;  /* writes through OpenDS: dispatched */
 	uint32_t wr_done;     /* and completed */
+	uint32_t holds;       /* reads that hold the extents */
 };
 
 struct opends_stream {

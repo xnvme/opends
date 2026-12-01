@@ -433,12 +433,21 @@ lease_extents(struct driver *d, struct registered_file *h,
 	}
 	*out = ex;
 	*out_n = xe->count;
+	__atomic_add_fetch(&h->holds, 1, __ATOMIC_ACQ_REL);
 	return 0;
 
 err:
 	free(ex);
 	xal_extents_release(d->xal, h->lease);
 	return rc;
+}
+
+/* Give back what lease_extents() took, where no DMA went through them. */
+static void
+drop_extents(struct driver *d, struct registered_file *h)
+{
+	xal_extents_release(d->xal, h->lease);
+	__atomic_sub_fetch(&h->holds, 1, __ATOMIC_ACQ_REL);
 }
 
 /* Whole LBAs cannot be DMAed to a destination off a dword: upcie wants the
@@ -780,13 +789,20 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
 	if (!opends_aisio_range_registered(d, src, size)) {
 		return false;
 	}
+	/* a kernel write is breaking the layout lease: taking it again under
+	 * that write would leave it waiting */
+	if (d->cfg.layout_lease &&
+	    __atomic_load_n(&h->wr_done, __ATOMIC_ACQUIRE) !=
+	            __atomic_load_n(&h->wr_started, __ATOMIC_ACQUIRE)) {
+		return false;
+	}
 	err = lease_extents(d, h, &ex, &n);
 	if (err < 0) {
 		return false;
 	}
 	dma = range_is_data(h, ex, n, start, start + size);
 	free(ex);
-	xal_extents_release(d->xal, h->lease);
+	drop_extents(d, h);
 	return dma;
 }
 
@@ -939,6 +955,12 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		        __atomic_load_n(&op->h->wr_started, __ATOMIC_ACQUIRE);
 		op->wr_busy = __atomic_load_n(&op->h->wr_done,
 		                              __ATOMIC_ACQUIRE) != op->wr_seen;
+		/* A kernel write breaks a layout lease, the driver's own
+		 * too, and waits for the readers: the write goes first. */
+		if (d->cfg.layout_lease && op->wr_busy) {
+			op->planned = false;
+			return;
+		}
 		err = lease_extents(d, op->h, &p->extents, &p->extent_count);
 	}
 	if (err == -EAGAIN && lease_wait(d, op)) {
@@ -958,7 +980,7 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		free(p->extents);
 		p->extents = NULL;
 		p->extent_count = 0;
-		xal_extents_release(d->xal, op->h->lease);
+		drop_extents(d, op->h);
 		op->err = OPENDS_FS_SETUP_ERROR;
 		return;
 	}
@@ -1184,6 +1206,7 @@ release_extents(struct file_op *op)
 		return;
 	}
 	rc = xal_extents_release(drv->xal, h->lease);
+	__atomic_sub_fetch(&h->holds, 1, __ATOMIC_ACQ_REL);
 	op->held = false;
 	if (rc == -ESTALE &&
 	    (op->wr_busy || __atomic_load_n(&h->wr_started, __ATOMIC_ACQUIRE) !=
@@ -1660,11 +1683,15 @@ xal_open_lease(struct driver *d)
 	}
 	opts.watch_mode = XAL_WATCHMODE_READ_LEASE;
 	opts.mountpoint = d->cfg.mount;
+	opts.lease_layout = d->cfg.layout_lease;
 	rc = xal_open_from_uri(d->cfg.mount, &xal, &opts);
 	if (rc < 0) {
 		fprintf(stderr,
-		        "aisio: xal_open_from_uri(%s) failed; err(%d)\n",
-		        d->cfg.mount, rc);
+		        "aisio: xal_open_from_uri(%s) failed; err(%d)%s\n",
+		        d->cfg.mount, rc,
+		        d->cfg.layout_lease && rc == -ENOENT
+		                ? "; is the layout_lease module loaded?"
+		                : "");
 		return rc;
 	}
 	__atomic_store_n(&d->xal, xal, __ATOMIC_RELEASE);

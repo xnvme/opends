@@ -245,6 +245,8 @@ the open.
   which leaves it at the xNVMe default.
 - `OPENDS_AISIO_RAW_BLOCK`: `1` turns raw block mode on (below). Default off,
   which changes nothing for a process that uses files only.
+- `OPENDS_AISIO_LAYOUT_LEASE`: `1` makes the lease on a registered file a
+  layout lease (below). Default off. Experimental.
 - `OPENDS_AISIO_WRITE_BUF_MB`: Size of one pinned host buffer a write is staged
   through, in MiB. Default 16. A larger write goes through its buffer in
   rounds.
@@ -338,6 +340,43 @@ preallocated with `fallocate`, which the filesystem reads as zeros, and blocks
 shared by reflink take the kernel path, which converts or unshares them. A DMA
 write leaves the file's timestamps alone and drops the cached pages of its
 range when it has landed.
+
+### Layout leases (experimental)
+
+With `OPENDS_AISIO_LAYOUT_LEASE=1` the driver works as a pNFS block server
+does for a client that reads the blocks on the device itself. It takes a
+layout lease on a registered file, and it asks the file system for the map
+with the call such a server uses, not with FIEMAP. XFS breaks the lease where
+the blocks of the file may change: at a write, a truncate, an `fallocate` or
+a reflink through the kernel. An `open()` breaks nothing. The map call locks
+other I/O out and waits for the I/O in flight before it reads the map, which
+a writer that has the file open makes necessary. No kernel gives user space
+either call, so xal makes both through its `layout_lease` kernel module,
+which `tasks/steps/layout_lease_load.sh` builds from the xal checkout and
+loads. The driver fails to open without the module. What the lease covers is
+in `experimental/layout_lease/README.md` of xal.
+
+Against the lease above:
+
+- A file is registered whoever has it open, and through a descriptor open for
+  writing too. The other two registration rules stay.
+- A file that shares blocks with another, as a reflink copy does, is not
+  registered: XFS gives no map of it. The registration fails with
+  `OPENDS_FS_SETUP_ERROR`.
+- Another process waits at its write, not at its open, until the reads in
+  flight are done.
+- A read does not end with a FIEMAP. The map holds until the lease is
+  broken, so the driver does not map the file again after a read.
+- A write through OpenDS goes through the kernel on the registered
+  descriptor, so it breaks the driver's own lease. The driver lets the reads
+  in flight on that file finish first and holds new ones back until the write
+  is done. Each such write costs a new lease and a new map of the file.
+- The kernel has to be built with `CONFIG_EXPORTFS_BLOCK_OPS`, as Ubuntu's
+  is. Without it XFS breaks the lease at a reflink only and has no map call,
+  and the module hands no lease out.
+
+The module also has the third call of the model, the commit, and a map that
+allocates for a write. The driver does not use them yet.
 
 ### Raw block mode
 
