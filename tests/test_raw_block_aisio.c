@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
  * test_raw_block_aisio - Raw block mode on the aisio backend, with homi
- * alone: no qublk, no file system, no xal-server.
+ * alone: no qublk and no file system.
  *
  * The harness (tasks/test.yaml) writes the sync-read pattern to a file while
  * the file system is mounted, with room behind it for a large write, records

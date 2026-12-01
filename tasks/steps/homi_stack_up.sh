@@ -1,10 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Bring up the upstream HOMI/qublk/xal-server stack so the aisio backend can
-# join it and read files on a mounted filesystem. Hands the NVMe controller to
-# userspace (xnvme homi serve), exposes it as a ublk block device (qublk), mounts
-# the existing XFS over it at MOUNT, and publishes the mount's extent index
-# over shared memory (xal-server). The same XFS is what the ref/cufile phases
+# Bring up the upstream HOMI/qublk stack so the aisio backend can join it and
+# read files on a mounted filesystem. Hands the NVMe controller to userspace
+# (xnvme homi serve), exposes it as a ublk block device (qublk) and mounts the
+# existing XFS over it at MOUNT. The same XFS is what the ref/cufile phases
 # mounted via the kernel driver, so any file written there (e.g. the sync-read
 # pattern) is still present after the remount.
 set -e
@@ -18,26 +17,12 @@ BDF=$1
 MOUNT=$2
 HERE=$(dirname "$0")
 HOMI_ID=1
-XAL_SHM=/xal_dev0
-CONF=/run/homi/xal-server.conf
-# xal-server watch mode: 0 indexes once at start, 1 pins the extents with reflink clones and re-indexes on every change.
-XAL_WATCHMODE=${XAL_WATCHMODE:-0}
-# optional subtree of MOUNT to index instead of the whole filesystem
-XAL_SUBTREE=${XAL_SUBTREE:-}
 
 die() {
 	echo "error: $1" >&2
 	cat "$2" >&2 || true
 	exit 1
 }
-
-SUBTREE=""
-if [ -n "$XAL_SUBTREE" ]; then
-	case "$XAL_SUBTREE" in
-		"$MOUNT"/*) SUBTREE=", subtree = \"$XAL_SUBTREE\"" ;;
-		*) die "XAL_SUBTREE ($XAL_SUBTREE) is not under $MOUNT" /dev/null ;;
-	esac
-fi
 
 mkdir -p /run/homi
 
@@ -88,47 +73,4 @@ echo "$UBLK" > /run/homi/ublk_dev
 mkdir -p "$MOUNT"
 mount "$UBLK" "$MOUNT"
 
-cat > "$CONF" <<EOF
-log_level = 2
-devices = [
-  { uri = "$UBLK", shm_name = "$XAL_SHM", mountpoint = "$MOUNT"$SUBTREE },
-]
-
-[xal]
-watchmode = $XAL_WATCHMODE
-EOF
-
-echo "starting xal-server"
-XAL_START=$(date +%s)
-setsid xal-server --config "$CONF" < /dev/null > /run/homi/xal-server.log 2>&1 &
-for _ in $(seq 1 120); do
-	[ -e "/dev/shm${XAL_SHM}_state" ] && break
-	if ! pgrep -x xal-server > /dev/null; then
-		die "xal-server exited during startup" /run/homi/xal-server.log
-	fi
-	sleep 0.5
-done
-if [ ! -e "/dev/shm${XAL_SHM}_state" ]; then
-	die "xal-server did not publish $XAL_SHM" /run/homi/xal-server.log
-fi
-
-# the shm exists before the first index is done; "published" in the syslog marks the end of it
-published() {
-	journalctl -t xal-server --since "@$XAL_START" -o cat 2>/dev/null |
-		grep -q "published .* at shm_name($XAL_SHM)" ||
-		grep -q "published .* at shm_name($XAL_SHM)" /run/homi/xal-server.log 2>/dev/null
-}
-echo "waiting for the first index of $MOUNT"
-for _ in $(seq 1 1800); do
-	published && break
-	if ! pgrep -x xal-server > /dev/null; then
-		die "xal-server exited while indexing" /run/homi/xal-server.log
-	fi
-	sleep 1
-done
-if ! published; then
-	die "xal-server did not finish the first index of $MOUNT within 30 min" /run/homi/xal-server.log
-fi
-echo "index of $MOUNT published after $(( $(date +%s) - XAL_START )) s"
-
-echo "HOMI stack up: homi + qublk ($UBLK) + xal-server mounted at $MOUNT"
+echo "HOMI stack up: homi + qublk ($UBLK) mounted at $MOUNT"

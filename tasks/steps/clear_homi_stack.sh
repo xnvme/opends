@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Stop a running HOMI/qublk/xal-server stack and clear its state. Run it before
-# claiming the controller: a leaked homi/qublk wedges whatever claims it next.
+# Stop a running HOMI/qublk stack and clear its state. Run it before claiming
+# the controller: a leaked homi/qublk wedges whatever claims it next.
 #
-# The order matters. xal-server holds the mount, the mount must be gone before
-# qublk stops, and qublk must exit on its own: a lazy unmount or a killed qublk
-# leaves ublk I/O in flight until a reboot. So the script fails, with the stack
-# left as it is, when the filesystem will not unmount or qublk will not exit.
+# The order matters. The mount must be gone before qublk stops, and qublk must
+# exit on its own: a lazy unmount or a killed qublk leaves ublk I/O in flight
+# until a reboot. So the script fails, with the stack left as it is, when the
+# filesystem will not unmount or qublk will not exit.
 # A no-op when nothing is running.
 set -u
 
@@ -18,15 +18,7 @@ wait_gone() { # NAME SECONDS -> 0 when no process named NAME remains
 	! pgrep -x "$1" > /dev/null
 }
 
-# 1. xal-server; a stop during an index waits for the index, so give it time
-pkill -TERM -x xal-server 2>/dev/null
-if ! wait_gone xal-server 120; then
-	echo "warning: xal-server ignored SIGTERM for 120 s, killing it" >&2
-	pkill -KILL -x xal-server 2>/dev/null
-	wait_gone xal-server 10
-fi
-
-# 2. the ublk mounts, plain unmounts only
+# 1. the ublk mounts, plain unmounts only
 for _ in $(seq 1 30); do
 	mnts=$(findmnt -rno TARGET,SOURCE 2>/dev/null | awk '$2 ~ /\/dev\/ublkb/ { print $1 }')
 	[ -z "$mnts" ] && break
@@ -42,14 +34,14 @@ if [ -n "$mnts" ]; then
 	exit 1
 fi
 
-# 3. qublk; SIGTERM lets it run STOP_DEV/DEL_DEV, never SIGKILL it
+# 2. qublk; SIGTERM lets it run STOP_DEV/DEL_DEV, never SIGKILL it
 pkill -TERM -x xnvme-qublk 2>/dev/null
 if ! wait_gone xnvme-qublk 60; then
 	echo "error: qublk did not exit within 60 s of SIGTERM; not killing it" >&2
 	exit 1
 fi
 
-# 4. homi, and homid of the old stack
+# 3. homi, and homid of the old stack
 pkill -TERM -x xnvme-homi 2>/dev/null
 pkill -TERM -x homid 2>/dev/null
 if ! wait_gone xnvme-homi 30 || ! wait_gone homid 5; then
@@ -57,7 +49,7 @@ if ! wait_gone xnvme-homi 30 || ! wait_gone homid 5; then
 	pkill -KILL -x homid 2>/dev/null
 fi
 
-rm -f /dev/shm/xal_dev* /dev/shm/homid_dev*
+rm -f /dev/shm/homid_dev*
 
 # A killed primary leaves its multi-process segments behind, and the next
 # server would join the dead group rather than electing itself primary.

@@ -8,12 +8,11 @@ doc: |
   datasets (filesize8gib, tiktokish, imagenetish, lmcacheish).
 
   homi_stack_up hands the controller to homi, exposes it as a ublk
-  block device (qublk), remounts the dataset XFS over it, and starts
-  xal-server on the mount. fil lists the dataset from the directory, as
-  on the cufile path, and opens each file by path; the aisio backend maps
-  each file under a lease and drives its own I/O queues on the controller
-  homi holds up, DMAing straight to GPU memory. homi_stack_down tears the
-  stack down and rebinds nvme.
+  block device (qublk) and remounts the dataset XFS over it. fil lists
+  the dataset from the directory, as on the cufile path, and opens each
+  file by path; the aisio backend maps each file under a lease and drives
+  its own I/O queues on the controller homi holds up, DMAing straight to
+  GPU memory. homi_stack_down tears the stack down and rebinds nvme.
 
   Prerequisites and artifacts: as in bench_cufile.yaml.
 

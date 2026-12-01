@@ -249,7 +249,7 @@ steps:
 
   - name: test_raw_block_aisio
     run: |
-      # homi alone: no qublk, no file system, no xal-server.
+      # homi alone: no qublk, no file system.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         '{{ config.test.build_dir }}/test_raw_block_aisio' \
           '/dev/xnvme/{{ config.test.nvme_bdf }}' $(cat /run/homi/raw_range)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Tear down the HOMI/qublk/xal-server stack and return the NVMe device to the
+# Tear down the HOMI/qublk stack and return the NVMe device to the
 # kernel driver. clear_homi_stack.sh stops the stack; this rebinds nvme after it.
 set -e
 
