@@ -16,6 +16,11 @@ src_root = "/root/src"
 build_root = "/root/build"
 install_prefix = "/usr/local"
 
+# uPCIe's dmabuf_import module for the guest. The one in the guest image returns the addresses of a buffer it pinned before the buffer's fences have signalled, so the first read into a buffer that was just registered can return the buffer's old content.
+[upcie.repository]
+remote = "https://github.com/fmma/upcie"
+ref = "3968f91d01fadd060f53e454539aaa6b17550937"
+
 [xnvme]
 meson_args = "-Dwith-hip=enabled -Dhip_offload_arch=gfx1250 -Dwith-cuda=disabled -Dwith-spdk=disabled -Dwith-libvfn=disabled"
 
