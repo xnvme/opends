@@ -12,7 +12,9 @@ doc: |
   hands the controller to userspace, exposes it as a ublk block device,
   and remounts the same XFS over it, so the sync-read pattern written
   during prep is still present. The aisio tests join HOMI's
-  multi-process group and read that pattern file. clean_test_dir removes
+  multi-process group and read that pattern file. layout_lease_load builds
+  and loads the layout_lease module of the xal checkout, and the lease, read
+  and write tests then run again on layout leases. clean_test_dir removes
   the files the suite wrote. The raw block test then runs with the stack
   reduced to homi (homi_stack_bare), against the blocks of a pattern file.
   Finally homi_stack_down tears the stack down and rebinds nvme so
@@ -238,6 +240,47 @@ steps:
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
         '{{ config.test.build_dir }}/test_p2p_write_aisio' \
           '{{ config.test.mount_point }}/opends_tests/p2p_write.bin'
+
+  - name: layout_lease_load
+    run: |
+      '{{ config.test.repo_path }}/tasks/steps/layout_lease_load.sh' '{{ config.deps.src_root }}/xal'
+
+  - name: test_lease_layout_aisio
+    run: |
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_LAYOUT_LEASE=1 \
+        '{{ config.test.build_dir }}/test_lease_aisio' \
+          '{{ config.test.mount_point }}/opends_tests'
+
+  - name: test_sync_read_layout_aisio
+    run: |
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_LAYOUT_LEASE=1 \
+        '{{ config.test.build_dir }}/test_sync_read_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin' \
+          '/dev/xnvme/{{ config.test.nvme_bdf }}'
+
+  - name: test_sync_write_layout_aisio
+    run: |
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_LAYOUT_LEASE=1 \
+        '{{ config.test.build_dir }}/test_sync_write_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
+
+  - name: test_stream_write_layout_aisio
+    run: |
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_LAYOUT_LEASE=1 \
+        '{{ config.test.build_dir }}/test_stream_write_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
+
+  - name: layout_lease_unload
+    run: |
+      '{{ config.test.repo_path }}/tasks/steps/layout_lease_unload.sh'
 
   - name: test_python_aisio
     run: |
