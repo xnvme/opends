@@ -25,9 +25,9 @@
 #define ENV_WRITE_BUF_MB "OPENDS_AISIO_WRITE_BUF_MB"
 #define ENV_WRITE_BUFS "OPENDS_AISIO_WRITE_BUFS"
 #define DEFAULT_HOMI_ID 1
-#define DEFAULT_IO_THREADS 2
+#define DEFAULT_IO_THREADS 1
 #define MAX_IO_THREADS 15
-#define DEFAULT_QUEUE_DEPTH 8
+#define DEFAULT_QUEUE_DEPTH 256
 #define MAX_QUEUE_DEPTH 1024
 
 /* The host DMA heap holds this process's own SQ/CQ rings and PRP lists, one set
