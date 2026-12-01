@@ -120,8 +120,10 @@ steps:
 
   - name: test_mt_read_aisio
     run: |
+      # Two workers, so the reads of several threads spread over them.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_IO_THREADS=2 \
         '{{ config.test.build_dir }}/test_mt_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
 
@@ -168,8 +170,10 @@ steps:
 
   - name: test_coherency_aisio
     run: |
+      # Two workers, so the concurrent reads ask for the drive from both.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_IO_THREADS=2 \
         '{{ config.test.build_dir }}/test_coherency_aisio' \
           '{{ config.test.mount_point }}/opends_tests/coherency_large.bin'
 
@@ -182,15 +186,19 @@ steps:
 
   - name: test_lease_aisio
     run: |
+      # Two workers, so reads of both hold the lease at once.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_IO_THREADS=2 \
         '{{ config.test.build_dir }}/test_lease_aisio' \
           '{{ config.test.mount_point }}/opends_tests'
 
   - name: test_stream_read_aisio
     run: |
+      # Two workers, so the ops of one stream spread over them.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_IO_THREADS=2 \
         '{{ config.test.build_dir }}/test_stream_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
 
@@ -211,8 +219,10 @@ steps:
 
   - name: test_stream_write_aisio
     run: |
+      # Two workers, so the ops of one stream spread over them.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_IO_THREADS=2 \
         '{{ config.test.build_dir }}/test_stream_write_aisio' \
           '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
 

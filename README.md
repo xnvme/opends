@@ -212,9 +212,9 @@ the open.
   registered descriptor, and reads no index. No default; the open fails
   without it, except in raw block mode, where the registration of a file
   fails instead.
-- `OPENDS_AISIO_IO_THREADS`: Number of internal IO worker threads. Default 2.
+- `OPENDS_AISIO_IO_THREADS`: Number of internal IO worker threads. Default 1.
   Driver open creates one NVMe queue per worker.
-- `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 8. Above
+- `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 256. Above
   depth 1, a read of several commands that does not start where the last
   read ended waits until the reads before it are off the drive, so such
   reads go one at a time whatever the depth and the number of workers. A
