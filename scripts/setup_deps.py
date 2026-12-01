@@ -5,7 +5,7 @@
 Builds and installs xNVMe, xal, OpenDS, and fil in dependency order.
 xNVMe is required for the aisio backend and ships the homi and qublk
 tools that serve the controller. xal provides libxal, which OpenDS
-links to map the files it reads, and the xal-server tool of the stack.
+links to map the files it reads.
 Assumes the tree has been synced to the target (rsync.py).
 
 fil is bench-only and links opends_aisio, so it goes last. It once
