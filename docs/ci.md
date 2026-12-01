@@ -91,6 +91,11 @@ In the guest it builds xNVMe with its HIP backend, xal and OpenDS with
 and runs the aisio tests that meson builds for ROCm, through the tasks of
 the hardware suite. `configs/rocm-guest-test.toml` holds the build options
 and the paths in the guest, and the workflow pins the xnvme-devenv release.
+Before the stack comes up, the job replaces the guest image's
+`dmabuf_import` module by one built from the uPCIe commit that the same
+file pins: the image's module returns the addresses of a buffer it pinned
+before the buffer's fences have signalled, and the first reads into a
+buffer that was just registered then came back wrong in some runs.
 
 The check proves that the ROCm build works and moves the right bytes. It
 says nothing about performance, and nothing in it has run on an AMD card.
@@ -99,13 +104,10 @@ Every aisio test of `run_tests.py` runs except the Python one and the
 known issue below, and every step runs even after one has failed, so one
 run shows all that fails.
 
-The check is not green yet, for reasons outside OpenDS. In the register
-modes of the read tests, the first reads into a buffer that was just
-registered can return wrong data on this guest, in a different step from
-run to run. And one `stream_write` case cannot register its 2 GiB buffer:
-xNVMe imports a registered buffer on behalf of no PCI device, amdgpu moves
-such a buffer to system memory, and the guest's amdgpu keeps at most
-2963 MiB there.
+The check is not green yet, for a reason outside OpenDS: one
+`stream_write` case cannot register its 2 GiB buffer. xNVMe imports a
+registered buffer on behalf of no PCI device, amdgpu moves such a buffer
+to system memory, and the guest's amdgpu keeps at most 2963 MiB there.
 
 The guest's amdgpu uses as much VRAM as the emulated GPU's aperture, 2 GiB
 in the rig's own config, where one `stream_write` case allocates 2 GiB at

@@ -44,7 +44,7 @@ SKIPPED = "skipped (backend not available)"
 # The steps of tasks/rocm_guest.yaml that boot the guest, and the ones that make it ready
 BOOT = ["guest_kill", "guest_initialize", "guest_start", "root_unlock",
         "gpu_vram", "gpu_plug", "gpu_up", "authorize"]
-PREPARE = ["packages", "hugepages", "format"]
+PREPARE = ["packages", "hugepages", "format", "dmabuf_import"]
 APT_ARCHIVES = "localhost:/var/cache/apt/archives/"
 
 
@@ -190,6 +190,8 @@ def in_container():
     try:
         rc = devenv_cijoe(task, *BOOT, out="cijoe-output-guest-up")
         if not rc:
+            # a step that makes the guest ready runs a script of the tree
+            script("rsync.py")
             # The guest's package lists are those of its image, so apt asks for
             # the same packages at every boot: fetch them once
             debs = Path(os.environ["HOME"]) / "opends-test-rocm" / "debs"
@@ -200,7 +202,6 @@ def in_container():
         if rc:
             fail(f"{task.name} (rc={rc})")
             return rc
-        script("rsync.py")
         run_cijoe("tasks/setup_xnvme.yaml")
         run_cijoe("tasks/setup_xal.yaml")
         run_cijoe("tasks/setup_opends.yaml", out="cijoe-output-build")

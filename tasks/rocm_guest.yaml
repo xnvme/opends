@@ -8,8 +8,9 @@ doc: |
   boot, with the guest's amdgpu told the VRAM aperture the config asks
   rocjitsu for. Then makes the guest ready for the suite: the key in
   OPENDS_GUEST_PUBKEY authorized for root, the packages the guest image
-  lacks, hugepages for homi, and an XFS file system on the controller's
-  namespace, which is empty at every boot.
+  lacks, hugepages for homi, an XFS file system on the controller's
+  namespace, which is empty at every boot, and uPCIe's dmabuf_import
+  module at the commit the config pins.
 
   scripts/test_rocm.py runs it in the devenv's host container, from the
   cijoe directory of an xnvme-devenv checkout, where the rig scripts are,
@@ -77,3 +78,8 @@ steps:
   - name: format
     run: |
       mkfs.xfs -f '/dev/disk/by-path/pci-{{ config.test.nvme_bdf }}-nvme-1'
+
+  - name: dmabuf_import
+    run: |
+      # The image's module returns the addresses of a buffer it pinned before the buffer's fences have signalled
+      '{{ config.test.repo_path }}/tasks/steps/rocm_dmabuf_import.sh' '{{ config.upcie.repository.remote }}' '{{ config.upcie.repository.ref }}' '{{ config.deps.src_root }}/upcie'
