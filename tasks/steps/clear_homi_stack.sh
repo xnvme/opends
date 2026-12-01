@@ -7,6 +7,10 @@
 # exit on its own: a lazy unmount or a killed qublk leaves ublk I/O in flight
 # until a reboot. So the script fails, with the stack left as it is, when the
 # filesystem will not unmount or qublk will not exit.
+# A program that keeps the mount busy is stopped first, since it loses the
+# drive with the stack anyway: a cancelled job leaves its own running there.
+# The caller's own session is left alone, so a shell that sits in the mount
+# still makes the script fail and name it.
 # A no-op when nothing is running.
 set -u
 
@@ -18,12 +22,23 @@ wait_gone() { # NAME SECONDS -> 0 when no process named NAME remains
 	! pgrep -x "$1" > /dev/null
 }
 
-# 1. the ublk mounts, plain unmounts only
-for _ in $(seq 1 30); do
+stop_holders() { # MOUNT SIGNAL
+	for pid in $(fuser -m "$1" 2>/dev/null); do
+		[ "$(ps -o sid= -p "$pid" 2>/dev/null | tr -d ' ')" = "$sid" ] && continue
+		kill "-$2" "$pid" 2>/dev/null
+	done
+}
+
+# 1. the ublk mounts, plain unmounts only; SIGTERM to what holds one, SIGKILL
+# after 10 s
+sid=$(ps -o sid= -p $$ | tr -d ' ')
+for i in $(seq 1 30); do
 	mnts=$(findmnt -rno TARGET,SOURCE 2>/dev/null | awk '$2 ~ /\/dev\/ublkb/ { print $1 }')
 	[ -z "$mnts" ] && break
+	sig=TERM
+	[ "$i" -gt 5 ] && sig=KILL
 	for mnt in $mnts; do
-		umount "$mnt" 2>/dev/null || true
+		umount "$mnt" 2>/dev/null || stop_holders "$mnt" "$sig"
 	done
 	sleep 2
 done
