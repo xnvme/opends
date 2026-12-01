@@ -105,9 +105,11 @@ known issue below, and every step runs even after one has failed, so one
 run shows all that fails.
 
 The check is not green yet, for a reason outside OpenDS: one
-`stream_write` case cannot register its 2 GiB buffer. xNVMe imports a
-registered buffer on behalf of no PCI device, amdgpu moves such a buffer
-to system memory, and the guest's amdgpu keeps at most 2963 MiB there.
+`stream_write` case registers a buffer of 2 GiB, and the stream it creates
+next gets no memory. The guest's kernel, 7.3.0, counts a registered buffer
+twice against the VRAM of its process, which leaves nothing of 4 GiB.
+Linux counts it once since 16df12d7158f ("amdkfd: Fix memory availability
+double accounting of kfd pinned objects").
 
 The guest's amdgpu uses as much VRAM as the emulated GPU's aperture, 2 GiB
 in the rig's own config, where one `stream_write` case allocates 2 GiB at
