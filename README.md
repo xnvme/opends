@@ -12,12 +12,22 @@ filperf logs, and `report.md`, the rendered report.
 
 | snapshot | job | run |
 | --- | --- | --- |
+| [`20261201-fc69ab1-bench-sweep-46668312734`](snapshots/20261201-fc69ab1-bench-sweep-46668312734/report.md) | bench-sweep | [46668312734](https://github.com/xnvme/opends/actions/runs/46668312734) |
+| [`20261201-de181b6-bench-cufile-46651129004`](snapshots/20261201-de181b6-bench-cufile-46651129004/report.md) | bench-cufile | [46651129004](https://github.com/xnvme/opends/actions/runs/46651129004) |
+| [`20261201-965cf37-bench-cufile-46634903210`](snapshots/20261201-965cf37-bench-cufile-46634903210/report.md) | bench-cufile | [46634903210](https://github.com/xnvme/opends/actions/runs/46634903210) |
+| [`20261201-7ed7c02-bench-cufile-46640161589`](snapshots/20261201-7ed7c02-bench-cufile-46640161589/report.md) | bench-cufile | [46640161589](https://github.com/xnvme/opends/actions/runs/46640161589) |
+| [`20261201-3ff8bac-bench-46661795713`](snapshots/20261201-3ff8bac-bench-46661795713/report.md) | bench | [46661795713](https://github.com/xnvme/opends/actions/runs/46661795713) |
+| [`20261130-560008f-bench-cufile-46400603650`](snapshots/20261130-560008f-bench-cufile-46400603650/report.md) | bench-cufile | [46400603650](https://github.com/xnvme/opends/actions/runs/46400603650) |
 | [`20261126-c37f3e6-bench-kv-cache-lmcache-45789987416`](snapshots/20261126-c37f3e6-bench-kv-cache-lmcache-45789987416/report.md) | bench-kv-cache-lmcache | [45789987416](https://github.com/xnvme/opends/actions/runs/45789987416) |
 | [`20261126-c00f2fc-bench-model-load-llama-cpp-45789006541`](snapshots/20261126-c00f2fc-bench-model-load-llama-cpp-45789006541/report.md) | bench-model-load-llama-cpp | [45789006541](https://github.com/xnvme/opends/actions/runs/45789006541) |
 | [`20261126-b490bd3-bench-cufile-45795312302`](snapshots/20261126-b490bd3-bench-cufile-45795312302/report.md) | bench-cufile | [45795312302](https://github.com/xnvme/opends/actions/runs/45795312302) |
+| [`20261126-92b72c2-bench-sweep-45815486031`](snapshots/20261126-92b72c2-bench-sweep-45815486031/report.md) | bench-sweep | [45815486031](https://github.com/xnvme/opends/actions/runs/45815486031) |
 | [`20261126-68d8287-bench-model-load-llama-cpp-45789976952`](snapshots/20261126-68d8287-bench-model-load-llama-cpp-45789976952/report.md) | bench-model-load-llama-cpp | [45789976952](https://github.com/xnvme/opends/actions/runs/45789976952) |
+| [`20261126-560266c-bench-cufile-45799185236`](snapshots/20261126-560266c-bench-cufile-45799185236/report.md) | bench-cufile | [45799185236](https://github.com/xnvme/opends/actions/runs/45799185236) |
 | [`20261126-3cecb6f-bench-kv-cache-lmcache-45778979501`](snapshots/20261126-3cecb6f-bench-kv-cache-lmcache-45778979501/report.md) | bench-kv-cache-lmcache | [45778979501](https://github.com/xnvme/opends/actions/runs/45778979501) |
+| [`20261126-346f552-bench-45801781926`](snapshots/20261126-346f552-bench-45801781926/report.md) | bench | [45801781926](https://github.com/xnvme/opends/actions/runs/45801781926) |
 | [`20261126-1919411-bench-cufile-45776694789`](snapshots/20261126-1919411-bench-cufile-45776694789/report.md) | bench-cufile | [45776694789](https://github.com/xnvme/opends/actions/runs/45776694789) |
+| [`20261126-096f56a-bench-sweep-45832269015`](snapshots/20261126-096f56a-bench-sweep-45832269015/report.md) | bench-sweep | [45832269015](https://github.com/xnvme/opends/actions/runs/45832269015) |
 | [`20261125-5de3568-bench-model-load-llama-cpp-45615557407`](snapshots/20261125-5de3568-bench-model-load-llama-cpp-45615557407/report.md) | bench-model-load-llama-cpp | [45615557407](https://github.com/xnvme/opends/actions/runs/45615557407) |
 | [`20261125-1919411-bench-45612691946`](snapshots/20261125-1919411-bench-45612691946/report.md) | bench | [45612691946](https://github.com/xnvme/opends/actions/runs/45612691946) |
 | [`20261123-c9aa1b9-bench-cufile-45151000664`](snapshots/20261123-c9aa1b9-bench-cufile-45151000664/report.md) | bench-cufile | [45151000664](https://github.com/xnvme/opends/actions/runs/45151000664) |
