@@ -216,6 +216,7 @@ aisio_tests = [
   'sync_write',
   'stream_write',
   'p2p_write',
+  'mount_check',
   'raw_block',
 ]
 
