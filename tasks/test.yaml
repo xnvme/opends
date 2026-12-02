@@ -249,6 +249,13 @@ steps:
         '{{ config.test.build_dir }}/test_p2p_write_aisio' \
           '{{ config.test.mount_point }}/opends_tests/p2p_write.bin'
 
+  - name: test_mount_check_aisio
+    run: |
+      # OPENDS_HOMI_MNT at a file system that is not on the group's drive.
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        '{{ config.test.repo_path }}/tasks/steps/foreign_mount.sh' \
+          '{{ config.test.build_dir }}/test_mount_check_aisio'
+
   - name: test_python_aisio
     run: |
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \

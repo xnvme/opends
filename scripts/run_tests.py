@@ -23,7 +23,8 @@ TESTS_BY_BACKEND = {
               "async_read",
               "async_read_busy_spin", "batch_read",
               "stream_read", "stream_read_busy_spin", "sync_write",
-              "stream_write", "p2p_write", "python", "raw_block"],
+              "stream_write", "p2p_write", "mount_check", "python",
+              "raw_block"],
 }
 ALL_TESTS = sorted({t for ts in TESTS_BY_BACKEND.values() for t in ts})
 

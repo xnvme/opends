@@ -1599,6 +1599,79 @@ workers_free(struct driver *d)
 	}
 }
 
+static void
+fs_read_cb(struct xnvme_cmd_ctx *ctx, void *opaque)
+{
+	struct nvme_device *dev = opaque;
+
+	dev->fs_read_rc = xnvme_cmd_ctx_cpl_status(ctx) ? -EIO : 0;
+	xnvme_queue_put_cmd_ctx(ctx->async.queue, ctx);
+}
+
+/* Note which file system the namespace holds, for mount_on_device(). Reads
+ * the first block on the queue of a worker whose thread has not started. */
+static int
+device_fs_read(struct driver *d, struct io_worker *w)
+{
+	struct nvme_device *dev = w->dev;
+	struct xnvme_cmd_ctx *ctx;
+	uint8_t *block;
+	uint8_t *host;
+	int err;
+
+	block = buf_alloc_locked(d, dev->lba_size);
+	host = malloc(dev->lba_size);
+	if (!block || !host) {
+		err = -ENOMEM;
+		goto out;
+	}
+	ctx = xnvme_queue_get_cmd_ctx(w->queue);
+	if (!ctx) {
+		err = -EIO;
+		goto out;
+	}
+	dev->fs_read_rc = 1;
+	xnvme_cmd_ctx_set_cb(ctx, fs_read_cb, dev);
+	err = xnvme_nvm_read(ctx, dev->nsid, 0, 0, block, NULL);
+	if (err < 0) {
+		xnvme_queue_put_cmd_ctx(w->queue, ctx);
+		goto out;
+	}
+	while (dev->fs_read_rc > 0) {
+		err = xnvme_queue_poke(w->queue, 0);
+		if (err < 0) {
+			/* the command may still land in the block: leave it */
+			block = NULL;
+			goto out;
+		}
+	}
+	err = dev->fs_read_rc;
+	if (err == 0) {
+		/* the block is in device memory */
+		err = opends_accel->copy(host, block, dev->lba_size);
+	}
+	if (err != 0) {
+		err = -EIO;
+		goto out;
+	}
+	err = xal_sb_uuid_from_buf(host, dev->lba_size, dev->fs_uuid);
+	dev->fs_found = err == 0;
+	err = 0;
+
+out:
+	if (err < 0) {
+		fprintf(stderr,
+		        "aisio: reading the first block of %s failed; "
+		        "err(%d)\n",
+		        dev->dev_uri, err);
+	}
+	free(host);
+	if (block) {
+		buf_free_locked(d, block);
+	}
+	return err;
+}
+
 /* Returns 0 on success; on failure, the dev_err to report (vendor code or
  * -1). */
 static int
@@ -1675,6 +1748,13 @@ workers_setup(struct driver *d)
 			                     &w->queue) < 0) {
 				w->queue = NULL;
 				goto fail;
+			}
+			/* a device with no mount has no file to check for */
+			if (i == 0 && dev->mount[0]) {
+				rc = device_fs_read(d, w);
+				if (rc < 0) {
+					goto fail;
+				}
 			}
 			if (mask_cpus) {
 				CPU_ZERO(&set);
@@ -1875,10 +1955,30 @@ xal_open_lease(struct nvme_device *dev)
 	return 0;
 }
 
-/* Open xal on every device that has a mount, once. In raw block mode that is
- * at the first registration of a regular file, since a raw handle needs no
- * extents; otherwise at driver open. Two registrations may get here together,
- * hence the lock. A failed open is final until the driver is reopened. */
+/* Whether the file system at the device's mount is the one its namespace
+ * holds: xal reads the same unique id from both. The driver uses a file's
+ * extents as offsets in the namespace, so with a mount on another drive, or
+ * on a partition, it would read and write foreign blocks. */
+static int
+mount_on_device(const struct nvme_device *dev)
+{
+	const struct xal_sb *sb = xal_get_sb(dev->xal);
+
+	if (!dev->fs_found ||
+	    memcmp(sb->uuid, dev->fs_uuid, sizeof(dev->fs_uuid)) != 0) {
+		fprintf(stderr,
+		        "aisio: the file system at %s is not the one on %s\n",
+		        dev->mount, dev->dev_uri);
+		return -EXDEV;
+	}
+	return 0;
+}
+
+/* Open xal on every device that has a mount, once, and check the mount. That
+ * is when the devices are up: at driver open, or in raw block mode at the
+ * first registration of a regular file, since a raw handle needs no extents.
+ * Two registrations may get here together, hence the lock. A failure is
+ * final until the driver is reopened. */
 static int
 xal_attach(struct driver *d)
 {
@@ -1896,6 +1996,9 @@ xal_attach(struct driver *d)
 		mounted = true;
 		if (!dev->xal && !dev->attach_rc) {
 			dev->attach_rc = xal_open_lease(dev);
+			if (!dev->attach_rc) {
+				dev->attach_rc = mount_on_device(dev);
+			}
 		}
 		err = dev->attach_rc;
 	}
@@ -1941,25 +2044,10 @@ opends_driver_open(void)
 	pthread_mutex_init(&d->write_buf_lock, NULL);
 	pthread_mutex_init(&d->attach_lock, NULL);
 
-	int rc = 0;
-	if (!d->cfg.raw_block_enabled)
-		rc = xal_attach(d);
-	if (rc < 0) {
-		xal_close_leases(d);
-		pthread_mutex_destroy(&d->attach_lock);
-		pthread_mutex_destroy(&d->write_buf_lock);
-		pthread_mutex_destroy(&d->alloc_lock);
-		pthread_mutex_destroy(&d->submit_lock);
-		pthread_mutex_destroy(&d->reg_lock);
-		free(d);
-		return opends_err(OPENDS_FS_SETUP_ERROR);
-	}
-
 	drv = d;
 
 	int orc = open_devices(d);
 	if (orc < 0) {
-		xal_close_leases(d);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1973,7 +2061,6 @@ opends_driver_open(void)
 	if (arc != 0) {
 		fprintf(stderr, "aisio: workers_setup failed\n");
 		close_devices(d);
-		xal_close_leases(d);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1982,6 +2069,14 @@ opends_driver_open(void)
 		free(d);
 		drv = NULL;
 		return opends_err_dev(OPENDS_DEVICE_DRIVER_ERROR, arc);
+	}
+	if (!d->cfg.raw_block_enabled) {
+		int rc = xal_attach(d);
+
+		if (rc < 0) {
+			opends_driver_close();
+			return opends_err(OPENDS_FS_SETUP_ERROR);
+		}
 	}
 
 	return opends_ok();
