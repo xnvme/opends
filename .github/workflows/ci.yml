@@ -52,6 +52,48 @@ jobs:
       teardown: tasks/test.yaml clean_test_dir homi_stack_down raw_block_clean
       timeout-minutes: 1560
 
+  # No device of the machine is used: the tests run in xnvme-devenv's guest,
+  # with an emulated GPU and an emulated NVMe controller. The job holds the
+  # machine so that it does not load it during a benchmark.
+  test-rocm:
+    if: success() && contains(github.event.pull_request.labels.*.name, 'test-rocm')
+    needs: [lint, test-ref]
+    runs-on: nvme-cuda
+    timeout-minutes: 1500
+    env:
+      LG_USERNAME: gh-run-${{ github.run_id }}-test-rocm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out xnvme-devenv
+        uses: actions/checkout@v4
+        with:
+          repository: xnvme/xnvme-devenv
+          ref: v0.16.0
+          path: xnvme-devenv
+      - name: Wait for the machine
+        id: lease
+        run: |
+          labgrid-client show | grep '^  acquired:'
+          eval "$(labgrid-client reserve --wait --shell name="$LG_PLACE")"
+          echo "LG_TOKEN=$LG_TOKEN" >> "$GITHUB_ENV"
+          labgrid-client -p + acquire
+      - run: scripts/test_rocm.py
+      - name: Stop the container
+        if: always()
+        run: scripts/test_rocm.py --clean
+      - name: Upload the cijoe output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-rocm
+          path: cijoe-output-*
+          overwrite: true
+      - name: Give the machine back
+        if: always() && steps.lease.outcome == 'success'
+        run: |
+          labgrid-client release-from "$(hostname)/$LG_USERNAME"
+          labgrid-client cancel-reservation || true
+
   bench:
     if: "!cancelled() && needs.lint.result == 'success' && needs.test-ref.result == 'success' && needs.test-full.result != 'failure' && contains(github.event.pull_request.labels.*.name, 'bench')"
     needs: [lint, test-ref, test-full]

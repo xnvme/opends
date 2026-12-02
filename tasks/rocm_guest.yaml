@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: BSD-3-Clause
+doc: |
+  Boot xnvme-devenv's ROCm guest for the aisio tests
+  ==================================================
+
+  Boots the compute-node-emulated rig of xnvme-devenv: its guest with an
+  emulated NVMe controller, and rocjitsu's emulated AMD GPU plugged after
+  boot, with the guest's amdgpu told the VRAM aperture the config asks
+  rocjitsu for. Then makes the guest ready for the suite: the key in
+  OPENDS_GUEST_PUBKEY authorized for root, the packages the guest image
+  lacks, hugepages for homi, an XFS file system on the controller's
+  namespace, which is empty at every boot, and uPCIe's dmabuf_import
+  module at the commit the config pins.
+
+  scripts/test_rocm.py runs it in the devenv's host container, from the
+  cijoe directory of an xnvme-devenv checkout, where the rig scripts are,
+  with the devenv's configs, its rig and configs/rocm-guest-test.toml. The
+  guest_kill step alone stops the guest.
+
+steps:
+  - name: guest_kill
+    uses: rig_guest_kill
+    with:
+      guest_name: qualify
+
+  - name: guest_initialize
+    uses: qemu.guest_initialize
+    with:
+      guest_name: qualify
+      system_image_name: xnvme-devenv-guest-x86_64
+
+  - name: guest_start
+    uses: rig_guest_start
+    with:
+      guest_name: qualify
+
+  - name: root_unlock
+    uses: root_unlock
+
+  - name: gpu_vram
+    run: |
+      # amdgpu takes vramlimit when it loads, and the image sets it to the aperture of the devenv's rocjitsu config. All of VRAM has to be CPU-visible, so the limit follows the aperture.
+      sed -i 's/vramlimit=[0-9]*/vramlimit={{ (config.rocjitsu.vram_aperture_bytes / 1048576) | int }}/' /etc/modprobe.d/amdgpu-rocjitsu.conf
+      modprobe -r amdgpu || true
+      modprobe amdgpu
+      test "$(cat /sys/module/amdgpu/parameters/vramlimit)" = '{{ (config.rocjitsu.vram_aperture_bytes / 1048576) | int }}'
+
+  - name: gpu_plug
+    uses: rig_device_plug
+    with:
+      guest_name: qualify
+      device_name: gpu0
+
+  - name: gpu_up
+    run: |
+      for _ in $(seq 36); do test -e /dev/kfd && ls /dev/dri | grep -q renderD && break; sleep 5; done
+      test -e /dev/kfd && ls /dev/dri | grep -q renderD || { dmesg | grep -i -E 'amdgpu|pci 0000:04|pcieport|BAR ' | tail -60; false; }
+      uname -r && hipcc --version | head -2 && HSA_HOTSWAP_DISABLE=1 rocminfo | grep -m3 -i 'gfx\|Name:'
+
+  - name: authorize
+    run: |
+      mkdir -p /root/.ssh && chmod 700 /root/.ssh
+      echo '{{ local.env.OPENDS_GUEST_PUBKEY }}' > /root/.ssh/authorized_keys
+      chmod 600 /root/.ssh/authorized_keys
+
+  - name: packages
+    run: |
+      # xal reads the XFS on-disk format from the headers of xfslibs-dev. apt takes the files from its archive cache when scripts/test_rocm.py put them there, gives up soon when the archive does not answer, and then takes them from the mirror, checked against its lists as ever.
+      printf 'Acquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAcquire::Retries "0";\n' > /etc/apt/apt.conf.d/99-opends-timeouts
+      DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends xfslibs-dev || { cd /var/cache/apt/archives && apt-get install --print-uris -qq --no-install-recommends xfslibs-dev | cut -d\' -f2 | sed 's|//[^/]*/|//{{ config.test.apt_mirror }}/|' | xargs -n1 curl -fsS -m 60 -O && DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends xfslibs-dev; }
+
+  - name: hugepages
+    run: |
+      # homi's heap is 512 MiB of 2 MiB pages
+      echo 512 > /proc/sys/vm/nr_hugepages
+      grep HugePages_Total /proc/meminfo | grep -qw 512
+
+  - name: format
+    run: |
+      mkfs.xfs -f '/dev/disk/by-path/pci-{{ config.test.nvme_bdf }}-nvme-1'
+
+  - name: dmabuf_import
+    run: |
+      # The image's module returns the addresses of a buffer it pinned before the buffer's fences have signalled
+      '{{ config.test.repo_path }}/tasks/steps/rocm_dmabuf_import.sh' '{{ config.upcie.repository.remote }}' '{{ config.upcie.repository.ref }}' '{{ config.deps.src_root }}/upcie'

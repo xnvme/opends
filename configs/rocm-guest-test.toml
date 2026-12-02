@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# The suite's paths and build options in the ROCm guest. scripts/test_rocm.py copies this to configs/test.toml.
+# nvme_bdf is the emulated controller of xnvme-devenv's compute-node-emulated rig, and gfx1250 its emulated GPU.
+[test]
+repo_path = "/root/src/OpenDS"
+build_dir = "/root/build/opends-build"
+nvme_bdf = "0000:03:00.0"
+mount_point = "/mnt/datasets"
+meson_args = "-Daccel_backend=rocm -Drocm_arch=gfx1250"
+# Where the guest's packages come from when archive.ubuntu.com does not answer
+apt_mirror = "dk.archive.ubuntu.com"
+
+[deps]
+src_root = "/root/src"
+build_root = "/root/build"
+install_prefix = "/usr/local"
+
+# uPCIe's dmabuf_import module for the guest. The one in the guest image returns the addresses of a buffer it pinned before the buffer's fences have signalled, so the first read into a buffer that was just registered can return the buffer's old content.
+[upcie.repository]
+remote = "https://github.com/fmma/upcie"
+ref = "3968f91d01fadd060f53e454539aaa6b17550937"
+
+[xnvme]
+meson_args = "-Dwith-hip=enabled -Dhip_offload_arch=gfx1250 -Dwith-cuda=disabled -Dwith-spdk=disabled -Dwith-libvfn=disabled"
+
+# The emulated GPU. xnvme-devenv's rig starts rocjitsu with a config from its host image; scripts/test_rocm.py writes a copy of it with the VRAM aperture below, to the path the server line names.
+# The aperture is the VRAM a CPU can reach, 2 GiB in the devenv's config, and tasks/rocm_guest.yaml sets vramlimit of the guest's amdgpu to the same. The tests allocate up to 8 GiB at once, but the GPU does not come up with more than 4 GiB: with 8 GiB the guest finds no room for two of the GPU's other BARs, and with 16 GiB its amdgpu fails to reserve the aperture.
+[rocjitsu]
+config = "/opt/rocjitsu/share/configs/gfx1250_mi455x_xnvme_ci.json"
+vram_aperture_bytes = 4294967296
+
+[rig.devices.gpu0]
+server = "/opt/rocjitsu/bin/rocjitsu --config /tmp/opends-rocjitsu.json --vfio-socket {socket}"

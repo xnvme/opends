@@ -5,6 +5,8 @@ doc: |
 
   Builds all available backends with meson on the target. Assumes
   scripts/rsync.py has synced the working tree to config.test.repo_path.
+  [test] meson_args in the target's config, when set, are meson options
+  for the build, such as accel_backend.
 
   Run::
 
@@ -17,4 +19,4 @@ doc: |
 steps:
   - name: build
     run: |
-      '{{ config.test.repo_path }}/tasks/steps/build_opends.sh' '{{ config.test.repo_path }}' '{{ config.test.build_dir }}' '{{ config.deps.install_prefix | default("/usr/local") }}'
+      '{{ config.test.repo_path }}/tasks/steps/build_opends.sh' '{{ config.test.repo_path }}' '{{ config.test.build_dir }}' '{{ config.deps.install_prefix | default("/usr/local") }}' {{ config.test.meson_args | default("") }}

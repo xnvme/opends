@@ -11,7 +11,8 @@ A port is one implementation file, `src/accel/opends_accel_<backend>.c`, that fi
 `struct opends_accel_ops` and binds `opends_accel` to it, plus a `meson.build`
 branch (keyed on the `accel_backend` option) that selects it and links the
 vendor runtime. Read `opends_accel.h` for the contract and `opends_accel_cuda.c` for
-a worked example; only CUDA is implemented today. Device buffers are not in
+a worked example. CUDA and ROCm are implemented; see "ROCm" below for the
+state of the second. Device buffers are not in
 the table: allocation is delegated to xNVMe (`xnvme_buf_alloc`).
 
 ## What needs care
@@ -36,8 +37,38 @@ stream copy may not need a separate kernel translation unit at all. Setting
 Driver open validates the ops the chosen mode drives and fails cleanly when
 one is missing, so a partial table may leave the other mode's ops NULL.
 
-Beyond the backend, the Python loader and the test harness still assume
-CUDA and would need the same vendor-awareness.
+Beyond the backend, the tests, the examples and the Python loader assume
+CUDA. `tests/hip/cuda.h` gives HIP's calls the CUDA names the tests use;
+the examples and the Python loader would need the same vendor-awareness.
 
 External prerequisites this codebase does not own: an xNVMe `upcie-<vendor>`
 P2P backend, and the hardware to validate on.
+
+## ROCm
+
+`opends_accel_rocm.c` is the HIP port, with its kernels in
+`opends_bounce_kernel_rocm.hip`. Build with `-Daccel_backend=rocm` and
+`-Drocm_arch=<gpu>`, the `--offload-arch` value hipcc compiles the kernels
+for, against an xNVMe built with `-Dwith-hip=enabled`.
+
+It has run on an emulated GPU only: the `test-rocm` check (`docs/ci.md`)
+runs the aisio tests in xnvme-devenv's guest. Neither of the two points
+under "What needs care" has been checked on an AMD card, nor has any rate
+been measured.
+
+A buffer of the caller needs an xNVMe that registers a range of a buffer
+object. ROCm exports the buffer object a range lies in, and the served HIP
+path of xNVMe 0.8.0 registers the range it is given, so there
+`opends_buf_register` on a `hipMalloc` buffer fails unless the buffer is a
+whole object, a multiple of 2 MiB. `configs/deps.toml` pins an xNVMe with
+the fix. The examples, the Python tests, the cuFile backend and the
+benchmarks are not built for ROCm.
+
+Not every buffer stays in the GPU. amdgpu keeps a buffer in VRAM only when
+each device it is imported for can reach the GPU over PCI. Otherwise it
+moves the buffer to system memory, and the controller reads into host RAM.
+xNVMe 0.8.0 imports on behalf of no device. The pinned xNVMe imports a
+registered buffer of the caller for the controller, when the controller is
+on `uio_pci_generic`. Memory from `opends_alloc` still moves, since uPCIe
+imports the heap behind it on behalf of no device, and so does every
+buffer when the controller is on vfio.

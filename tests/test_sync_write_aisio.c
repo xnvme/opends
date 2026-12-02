@@ -107,6 +107,7 @@ struct plain_thread_write {
 	opends_handle_t fh;
 	void *gpu;
 	ssize_t ret;
+	CUcontext ctx_before;
 	CUcontext ctx_after;
 	int done;
 };
@@ -116,19 +117,21 @@ plain_thread_writer(void *arg)
 {
 	struct plain_thread_write *t = arg;
 
+	cuCtxGetCurrent(&t->ctx_before);
 	t->ret = opends_sync_write(t->fh, t->gpu, PAGE, 0, 0);
 	cuCtxGetCurrent(&t->ctx_after);
 	__atomic_store_n(&t->done, 1, __ATOMIC_RELEASE);
 	return NULL;
 }
 
-/* A write from a thread with no CUDA context current, as the first write of
+/* A write from a thread that made no context current, as the first write of
  * the process, so no write buffer is pinned yet. It has to complete and to
- * leave the thread without a context. Leaves the file empty. */
+ * leave the thread's context as it was: none on CUDA, the device's one
+ * context on HIP. Leaves the file empty. */
 static int
 write_from_plain_thread(struct aisio_homi *a)
 {
-	struct plain_thread_write t = {.fh = a->fh, .ctx_after = NULL};
+	struct plain_thread_write t = {.fh = a->fh};
 	struct timespec nap = {0, 1000000};
 	unsigned char image[PAGE];
 	unsigned char *host = NULL;
@@ -170,8 +173,8 @@ write_from_plain_thread(struct aisio_homi *a)
 		        t.ret < 0 ? OPENDS_ERRSTR(t.ret) : "short write");
 		goto out;
 	}
-	if (t.ctx_after) {
-		fprintf(stderr, "[plain thread] write left a context\n");
+	if (t.ctx_after != t.ctx_before) {
+		fprintf(stderr, "[plain thread] write changed the context\n");
 		goto out;
 	}
 	r = pread(a->fd, host, PAGE, 0);
