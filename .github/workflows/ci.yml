@@ -98,6 +98,18 @@ jobs:
       report-run: benchmarks/kv-cache-lmcache/report.py
       timeout-minutes: 1500
 
+  bench-file-transfer-nixl:
+    if: "!cancelled() && needs.lint.result == 'success' && needs.test-ref.result == 'success' && needs.test-full.result != 'failure' && contains(github.event.pull_request.labels.*.name, 'bench-file-transfer-nixl')"
+    needs: [lint, test-ref, test-full]
+    uses: ./.github/workflows/run-on-nvme-cuda.yml
+    with:
+      name: bench-file-transfer-nixl
+      run: benchmarks/file-transfer-nixl/run.py
+      teardown: -c benchmarks/file-transfer-nixl/deps.toml benchmarks/file-transfer-nixl/bench.yaml remove_files homi_stack_down cpu_governor_restore
+      report: true
+      report-run: benchmarks/file-transfer-nixl/report.py
+      timeout-minutes: 1500
+
   bench-sweep:
     if: "!cancelled() && needs.lint.result == 'success' && needs.test-ref.result == 'success' && needs.test-full.result != 'failure' && contains(github.event.pull_request.labels.*.name, 'bench-sweep')"
     needs: [lint, test-ref, test-full]

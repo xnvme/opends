@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+[nixl.repository]
+remote = "https://github.com/fmma/NIXL"
+ref = "781ea97ba1124eb4a36770bd402312355d74f1f2"
