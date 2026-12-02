@@ -13,7 +13,10 @@ filperf logs, and `report.md`, the rendered report.
 | snapshot | job | run |
 | --- | --- | --- |
 | [`20261201-fc69ab1-bench-sweep-46668312734`](snapshots/20261201-fc69ab1-bench-sweep-46668312734/report.md) | bench-sweep | [46668312734](https://github.com/xnvme/opends/actions/runs/46668312734) |
+| [`20261201-f09fc14-bench-sweep-46731559507`](snapshots/20261201-f09fc14-bench-sweep-46731559507/report.md) | bench-sweep | [46731559507](https://github.com/xnvme/opends/actions/runs/46731559507) |
+| [`20261201-f09fc14-bench-cufile-46731559507`](snapshots/20261201-f09fc14-bench-cufile-46731559507/report.md) | bench-cufile | [46731559507](https://github.com/xnvme/opends/actions/runs/46731559507) |
 | [`20261201-de181b6-bench-cufile-46651129004`](snapshots/20261201-de181b6-bench-cufile-46651129004/report.md) | bench-cufile | [46651129004](https://github.com/xnvme/opends/actions/runs/46651129004) |
+| [`20261201-caeae4a-bench-sweep-46731837404`](snapshots/20261201-caeae4a-bench-sweep-46731837404/report.md) | bench-sweep | [46731837404](https://github.com/xnvme/opends/actions/runs/46731837404) |
 | [`20261201-965cf37-bench-cufile-46634903210`](snapshots/20261201-965cf37-bench-cufile-46634903210/report.md) | bench-cufile | [46634903210](https://github.com/xnvme/opends/actions/runs/46634903210) |
 | [`20261201-7ed7c02-bench-cufile-46640161589`](snapshots/20261201-7ed7c02-bench-cufile-46640161589/report.md) | bench-cufile | [46640161589](https://github.com/xnvme/opends/actions/runs/46640161589) |
 | [`20261201-3ff8bac-bench-46661795713`](snapshots/20261201-3ff8bac-bench-46661795713/report.md) | bench | [46661795713](https://github.com/xnvme/opends/actions/runs/46661795713) |
