@@ -367,16 +367,30 @@ Against the lease above:
   flight are done.
 - A read does not end with a FIEMAP. The map holds until the lease is
   broken, so the driver does not map the file again after a read.
-- A write through OpenDS goes through the kernel on the registered
-  descriptor, so it breaks the driver's own lease. The driver lets the reads
-  in flight on that file finish first and holds new ones back until the write
-  is done. Each such write costs a new lease and a new map of the file.
+- A write by DMA keeps the lease, also where the file has no data blocks.
+  For whole file system blocks at the end of the file, in a hole or in
+  preallocated blocks, the driver asks the file system for the blocks with
+  the map call, writes them by DMA and commits them, as a pNFS client does.
+  The commit makes the blocks the file's data, makes the file reach the end
+  of the write and sets its time stamps. The reads in flight finish on the
+  map from before it, and the next read or write maps the file again under
+  the same lease. Both calls wait for the file system's log, so such a write
+  costs more than a write in place, which makes neither.
+- A write that the kernel carries breaks the driver's own lease. The driver
+  lets the reads and the writes by DMA in flight on that file finish first
+  and holds new ones back until the write is done, and the next read or write
+  takes a new lease and a new map of the file. The kernel carries the writes
+  it carries under the lease above for a reason other than their blocks: a
+  range off the LBA grid, a source off a 4-byte boundary, a stream write
+  without the flags, a descriptor with `O_APPEND` or `O_DSYNC` or open for
+  writing only. It also carries a write that needs blocks and does not cover
+  whole file system blocks, since a commit takes whole blocks and nothing
+  zeros the rest of one, and a write that starts past the end of a file that
+  ends inside a block, since nothing zeros from that end to the end of its
+  block.
 - The kernel has to be built with `CONFIG_EXPORTFS_BLOCK_OPS`, as Ubuntu's
   is. Without it XFS breaks the lease at a reflink only and has no map call,
   and the module hands no lease out.
-
-The module also has the third call of the model, the commit, and a map that
-allocates for a write. The driver does not use them yet.
 
 ### Raw block mode
 

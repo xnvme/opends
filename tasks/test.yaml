@@ -14,7 +14,8 @@ doc: |
   during prep is still present. The aisio tests join HOMI's
   multi-process group and read that pattern file. layout_lease_load builds
   and loads the layout_lease module of the xal checkout, and the lease, read
-  and write tests then run again on layout leases. clean_test_dir removes
+  and write tests then run again on layout leases, followed by the test of
+  the writes that keep such a lease. clean_test_dir removes
   the files the suite wrote. The raw block test then runs with the stack
   reduced to homi (homi_stack_bare), against the blocks of a pattern file.
   Finally homi_stack_down tears the stack down and rebinds nvme so
@@ -278,6 +279,14 @@ steps:
         '{{ config.test.build_dir }}/test_stream_write_aisio' \
           '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
 
+  - name: test_layout_write_aisio
+    run: |
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_LAYOUT_LEASE=1 \
+        '{{ config.test.build_dir }}/test_layout_write_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/layout_write.bin'
+
   - name: layout_lease_unload
     run: |
       '{{ config.test.repo_path }}/tasks/steps/layout_lease_unload.sh'
@@ -307,7 +316,7 @@ steps:
 
   - name: clean_test_dir
     run: |
-      rm -f '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin' '{{ config.test.mount_point }}/opends_tests/coherency_large.bin' '{{ config.test.mount_point }}/opends_tests/write_scratch.bin' '{{ config.test.mount_point }}/opends_tests/write_scratch.bin.ro' '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin.wo' '{{ config.test.mount_point }}/opends_tests/sparse_read.bin' '{{ config.test.mount_point }}/opends_tests/'lease_*.bin '{{ config.test.mount_point }}/opends_tests/p2p_write.bin' '{{ config.test.mount_point }}/opends_tests/p2p_write.bin.clone'
+      rm -f '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin' '{{ config.test.mount_point }}/opends_tests/coherency_large.bin' '{{ config.test.mount_point }}/opends_tests/write_scratch.bin' '{{ config.test.mount_point }}/opends_tests/write_scratch.bin.ro' '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin.wo' '{{ config.test.mount_point }}/opends_tests/sparse_read.bin' '{{ config.test.mount_point }}/opends_tests/'lease_*.bin '{{ config.test.mount_point }}/opends_tests/p2p_write.bin' '{{ config.test.mount_point }}/opends_tests/p2p_write.bin.clone' '{{ config.test.mount_point }}/opends_tests/layout_write.bin'
 
   - name: homi_stack_bare
     run: |
