@@ -66,7 +66,9 @@ cuFile, so its report has the cuFile-vs-OpenDS table.
 `benchmarks/model-load-llama-cpp`, which builds llama.cpp and downloads its
 model on first use. `bench-kv-cache-lmcache` runs the benchmark in
 `benchmarks/kv-cache-lmcache`, which installs LMCache into a venv on first
-use. Every job uploads its cijoe output as a workflow
+use. `bench-file-transfer-nixl` runs the benchmark in
+`benchmarks/file-transfer-nixl`, which builds NIXL and its `nixlbench`.
+Every job uploads its cijoe output as a workflow
 artifact on the run. A bench job that ran its legs also uploads
 `results-<job>`: `results.json` with the run's provenance, every
 record, the raw filperf logs and the report, and `report.md` beside it,
@@ -79,13 +81,14 @@ the end of a run.
 One-time GitHub configuration on the repository the workflow runs in:
 
 1. Create the `test-full`, `bench`, `bench-cufile`, `bench-sweep`,
-   `bench-full-sweep`, `bench-model-load-llama-cpp` and
-   `bench-kv-cache-lmcache` labels.
-2. Add the seven checks, `test-full / nvme-cuda`, `bench / nvme-cuda`,
+   `bench-full-sweep`, `bench-model-load-llama-cpp`,
+   `bench-kv-cache-lmcache` and `bench-file-transfer-nixl` labels.
+2. Add the eight checks, `test-full / nvme-cuda`, `bench / nvme-cuda`,
    `bench-cufile / nvme-cuda`, `bench-sweep / nvme-cuda`,
    `bench-full-sweep / nvme-cuda`,
-   `bench-model-load-llama-cpp / nvme-cuda` and
-   `bench-kv-cache-lmcache / nvme-cuda`, to the
+   `bench-model-load-llama-cpp / nvme-cuda`,
+   `bench-kv-cache-lmcache / nvme-cuda` and
+   `bench-file-transfer-nixl / nvme-cuda`, to the
    required status checks. A skipped check satisfies the requirement,
    so unlabeled PRs are unaffected.
 
