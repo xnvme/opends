@@ -14,6 +14,7 @@ filperf logs, and `report.md`, the rendered report.
 | --- | --- | --- |
 | [`20261203-9fa5e8b-bench-kv-cache-lmcache-47077415455`](snapshots/20261203-9fa5e8b-bench-kv-cache-lmcache-47077415455/report.md) | bench-kv-cache-lmcache | [47077415455](https://github.com/xnvme/opends/actions/runs/47077415455) |
 | [`20261203-9fa5e8b-bench-cufile-47077415455`](snapshots/20261203-9fa5e8b-bench-cufile-47077415455/report.md) | bench-cufile | [47077415455](https://github.com/xnvme/opends/actions/runs/47077415455) |
+| [`20261203-1fa3712-bench-file-transfer-nixl-47093773022`](snapshots/20261203-1fa3712-bench-file-transfer-nixl-47093773022/report.md) | bench-file-transfer-nixl | [47093773022](https://github.com/xnvme/opends/actions/runs/47093773022) |
 | [`20261202-d0b816a-bench-cufile-46831011411`](snapshots/20261202-d0b816a-bench-cufile-46831011411/report.md) | bench-cufile | [46831011411](https://github.com/xnvme/opends/actions/runs/46831011411) |
 | [`20261202-4bec815-bench-model-load-llama-cpp-46886085591`](snapshots/20261202-4bec815-bench-model-load-llama-cpp-46886085591/report.md) | bench-model-load-llama-cpp | [46886085591](https://github.com/xnvme/opends/actions/runs/46886085591) |
 | [`20261202-4bec815-bench-kv-cache-lmcache-46886085591`](snapshots/20261202-4bec815-bench-kv-cache-lmcache-46886085591/report.md) | bench-kv-cache-lmcache | [46886085591](https://github.com/xnvme/opends/actions/runs/46886085591) |
