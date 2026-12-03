@@ -376,22 +376,22 @@ and lays it out itself. `test_raw_block_aisio` runs that way in the test suite.
 
 ## Performance
 
-_From the [`bench-cufile` run of 2026-12-01](https://github.com/xnvme/opends/tree/artifacts/snapshots/20261201-f09fc14-bench-cufile-46731559507)._
+_From the [`bench-cufile` run of 2026-12-03](https://github.com/xnvme/opends/tree/artifacts/snapshots/20261203-9fa5e8b-bench-cufile-47077415455)._
 
 | Dataset       | mode   | cuFile (MiB/s) | OpenDS (MiB/s) |
 |---------------|--------|----------------|----------------|
-| filesize8gib  | sync   |           6371 |           7002 |
-| filesize8gib  | stream |           1651 |           7106 |
-| filesize8gib  | async  |              - |           7091 |
-| tiktokish     | sync   |           2959 |           6146 |
-| tiktokish     | stream |           5049 |           6199 |
-| tiktokish     | async  |              - |           6209 |
-| imagenetish   | sync   |            655 |            683 |
-| imagenetish   | stream |            864 |           2984 |
-| imagenetish   | async  |              - |           3719 |
-| lmcacheish    | sync   |           4393 |           6427 |
-| lmcacheish    | stream |           4970 |           6456 |
-| lmcacheish    | async  |              - |           6435 |
+| filesize8gib  | sync   |           6860 |           7037 |
+| filesize8gib  | stream |           5032 |           7057 |
+| filesize8gib  | async  |              - |           7072 |
+| tiktokish     | sync   |           5472 |           6141 |
+| tiktokish     | stream |           5137 |           6204 |
+| tiktokish     | async  |              - |           6206 |
+| imagenetish   | sync   |            654 |            683 |
+| imagenetish   | stream |            986 |           2982 |
+| imagenetish   | async  |              - |           3709 |
+| lmcacheish    | sync   |           5643 |           6415 |
+| lmcacheish    | stream |           4715 |           6444 |
+| lmcacheish    | async  |              - |           6433 |
 
 ## OpenDS API
 
