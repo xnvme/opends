@@ -1,7 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: BSD-3-Clause
 # Unmount and hand an NVMe device to userspace (xnvme upcie-cuda), leaving
-# the controller in a clean, verified power-on state.
+# the controller in a clean, verified power-on state. A drive that is on
+# vfio-pci or uio_pci_generic already is reset and stays there: the machine
+# keeps it with userspace, or its kernel cannot bind it.
 #
 # HOMI_NVME_DRIVER  uio_pci_generic or vfio-pci; unset picks by the IOMMU.
 set -e
@@ -19,6 +21,18 @@ if mountpoint -q "$MOUNT"; then
 	echo "unmounting $MOUNT"
 	umount "$MOUNT"
 fi
+
+DRIVER=$(basename "$(readlink "/sys/bus/pci/devices/$BDF/driver" 2>/dev/null)" 2>/dev/null)
+case "$DRIVER" in
+	vfio-pci | uio_pci_generic)
+		# the job's check was before its builds; nobody may have it open now
+		"$HERE/check_stack_down.sh" "$BDF"
+		echo "$BDF is on $DRIVER already; resetting it"
+		echo 1 > "/sys/bus/pci/devices/$BDF/reset"
+		sleep 1
+		exit 0
+		;;
+esac
 
 # Re-enumerate the function before unbinding: a PCI remove + rescan forces the
 # kernel nvme probe (reset, wait for CSTS.RDY, identify), leaving the

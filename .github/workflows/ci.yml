@@ -41,6 +41,8 @@ jobs:
       - name: Run python binding tests
         run: python3 -m pytest tests
         working-directory: python
+      - name: Run script tests
+        run: python3 -m unittest discover -s scripts/tests
 
   test-full:
     if: success() && contains(github.event.pull_request.labels.*.name, 'test-full')

@@ -15,8 +15,8 @@ doc: |
   multi-process group and read that pattern file. clean_test_dir removes
   the files the suite wrote. The raw block test then runs with the stack
   reduced to homi (homi_stack_bare), against the blocks of a pattern file.
-  Finally homi_stack_down tears the stack down and rebinds nvme so
-  iterative runs leave the target usable, and raw_block_clean removes
+  Finally homi_stack_down tears the stack down and gives the drive back to
+  nvme, so iterative runs leave the target usable, and raw_block_clean removes
   that file.
 
   Prerequisites:

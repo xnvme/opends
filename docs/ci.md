@@ -33,7 +33,8 @@ labgrid place as `gh-run-<run id>-<job>`, printing who holds it, and
 waits up to a day; each job's timeout is its run budget plus that day.
 It then checks that the stack is down: no HOMI process running,
 nothing mounted over ublk, and the NVMe controller on the kernel
-driver.
+driver, or on `vfio-pci` or `uio_pci_generic` with no process that has
+it open.
 Otherwise the job fails before it installs anything, names what is in
 the way, and leaves the machine alone. The place is given back when
 the job ends, cancelled or not. Someone who needs the machine while a

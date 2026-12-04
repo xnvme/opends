@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Tear down the HOMI/qublk stack and return the NVMe device to the
-# kernel driver. clear_homi_stack.sh stops the stack; this rebinds nvme after it.
+# Tear down the HOMI/qublk stack and return the NVMe device to the driver
+# homi_stack_up.sh found it on. clear_homi_stack.sh stops the stack; this
+# rebinds nvme after it, unless the drive was with userspace before.
 set -e
 
 # A second argument is accepted and ignored, for callers that pass the mount:
@@ -16,16 +17,25 @@ HERE=$(dirname "$0")
 
 "$HERE/clear_homi_stack.sh"
 
-# Rebind nvme; recover with a PCI remove+rescan if a wedged userspace owner
-# left the controller in a bad state.
-for _ in 1 2 3; do
-	if "$HERE/rebind_nvme.sh" "$BDF"; then
-		break
-	fi
-	echo 1 > "/sys/bus/pci/devices/$BDF/remove" 2>/dev/null || true
-	echo 1 > /sys/bus/pci/rescan 2>/dev/null || true
-	sleep 1
-done
+# Without a record no stack took the drive from nvme here, and it is left
+# where it is: a rebind of a drive that this machine keeps on vfio-pci would
+# take it away.
+if [ "$(cat "/run/homi/nvme_driver.$BDF" 2>/dev/null)" = nvme ]; then
+	# Rebind nvme; recover with a PCI remove+rescan if a wedged userspace owner
+	# left the controller in a bad state.
+	for _ in 1 2 3; do
+		if "$HERE/rebind_nvme.sh" "$BDF"; then
+			# only now: after a rebind that failed, the next call tries again
+			rm -f "/run/homi/nvme_driver.$BDF"
+			break
+		fi
+		echo 1 > "/sys/bus/pci/devices/$BDF/remove" 2>/dev/null || true
+		echo 1 > /sys/bus/pci/rescan 2>/dev/null || true
+		sleep 1
+	done
+else
+	rm -f "/run/homi/nvme_driver.$BDF"
+fi
 
 rm -f /run/homi/ublk_dev
-echo "HOMI stack down: $BDF rebound to nvme"
+echo "HOMI stack down: $BDF on $(basename "$(readlink "/sys/bus/pci/devices/$BDF/driver" 2>/dev/null)")"
