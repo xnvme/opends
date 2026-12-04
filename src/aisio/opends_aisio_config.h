@@ -26,6 +26,10 @@ struct aisio_config {
 	bool assume_aligned_only;
 	bool raw_block_enabled;
 	bool layout_lease; /* the lease on a file is a layout lease */
+	/* under a layout lease: blocks asked for at the end of a file */
+	uint64_t layout_ahead_nbytes;
+	/* and writes to new blocks between two commits; 0 keeps them all */
+	uint32_t layout_commit_every;
 	size_t host_heap_nbytes;
 	size_t device_heap_nbytes;
 	size_t write_buf_nbytes; /* pinned host buf a write is staged through */

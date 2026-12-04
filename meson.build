@@ -209,6 +209,7 @@ aisio_tests = [
   'stream_write',
   'p2p_write',
   'layout_write',
+  'layout_write_kept',
   'raw_block',
 ]
 

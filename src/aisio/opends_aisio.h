@@ -96,6 +96,7 @@ struct registered_file {
 	uint32_t wr_started;  /* writes through OpenDS: dispatched */
 	uint32_t wr_done;     /* and completed */
 	uint32_t holds;       /* reads that hold the extents */
+	uint32_t kept;        /* writes whose commit xal keeps for later */
 };
 
 struct opends_stream {

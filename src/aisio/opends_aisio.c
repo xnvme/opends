@@ -854,6 +854,17 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
 	return dma;
 }
 
+/* Commit the writes whose commit xal keeps for the file. xal also does it
+ * by itself before it gives the lease up. */
+static int
+flush_commits(struct driver *d, struct registered_file *h)
+{
+	if (!__atomic_exchange_n(&h->kept, 0, __ATOMIC_ACQ_REL)) {
+		return 0;
+	}
+	return xal_extents_commit_flush(d->xal, h->lease);
+}
+
 /* The extents of a write to a file by DMA: those the op holds, when they have
  * data blocks for all of it. Under a layout lease the file system gives the
  * range blocks otherwise, and those are written and then committed. Drops
@@ -1034,6 +1045,15 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 	    !raw_write_allowed(d, p->dst_base, size, p->req_start)) {
 		op->err = OPENDS_INVALID_VALUE;
 		return;
+	}
+	/* a read finds the blocks of a kept commit as unwritten: commit first
+	 */
+	if (!op->is_write && !op->h->raw) {
+		err = flush_commits(d, op->h);
+		if (err < 0) {
+			op->err = OPENDS_FS_SETUP_ERROR;
+			return;
+		}
 	}
 	if (!op->is_write &&
 	    needs_kernel_read(d, p->dst_base, size, p->req_start)) {
@@ -1426,13 +1446,27 @@ static void
 commit_write(struct driver *d, struct file_op *op)
 {
 	uint64_t start = (uint64_t)op->wr.file_offset;
+	uint32_t kept;
 	int err;
 
 	if (op->err) {
 		return;
 	}
-	err = xal_extents_commit(d->xal, op->h->lease, start, op->wr.size,
-	                         start + op->wr.size);
+	if (d->cfg.layout_commit_every == 1) {
+		err = xal_extents_commit(d->xal, op->h->lease, start,
+		                         op->wr.size, start + op->wr.size);
+	} else {
+		err = xal_extents_commit_later(d->xal, op->h->lease, start,
+		                               op->wr.size);
+		if (err == 0) {
+			kept = __atomic_add_fetch(&op->h->kept, 1,
+			                          __ATOMIC_ACQ_REL);
+			if (d->cfg.layout_commit_every &&
+			    kept >= d->cfg.layout_commit_every) {
+				err = flush_commits(d, op->h);
+			}
+		}
+	}
 	if (err < 0) {
 		op->err = OPENDS_FS_SETUP_ERROR;
 	}
@@ -1800,6 +1834,7 @@ xal_open_lease(struct driver *d)
 	opts.watch_mode = XAL_WATCHMODE_READ_LEASE;
 	opts.mountpoint = d->cfg.mount;
 	opts.lease_layout = d->cfg.layout_lease;
+	opts.lease_layout_ahead = d->cfg.layout_ahead_nbytes;
 	rc = xal_open_from_uri(d->cfg.mount, &xal, &opts);
 	if (rc < 0) {
 		fprintf(stderr,

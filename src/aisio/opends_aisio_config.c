@@ -23,6 +23,8 @@
 #define ENV_DEVICE_HEAP_MB "OPENDS_AISIO_DEVICE_HEAP_MB"
 #define ENV_RAW_BLOCK "OPENDS_AISIO_RAW_BLOCK"
 #define ENV_LAYOUT_LEASE "OPENDS_AISIO_LAYOUT_LEASE"
+#define ENV_LAYOUT_AHEAD_MB "OPENDS_AISIO_LAYOUT_AHEAD_MB"
+#define ENV_LAYOUT_COMMIT_EVERY "OPENDS_AISIO_LAYOUT_COMMIT_EVERY"
 #define ENV_WRITE_BUF_MB "OPENDS_AISIO_WRITE_BUF_MB"
 #define ENV_WRITE_BUFS "OPENDS_AISIO_WRITE_BUFS"
 #define DEFAULT_HOMI_ID 1
@@ -43,6 +45,8 @@
 #define MAX_WRITE_BUF_MB 1024
 #define DEFAULT_WRITE_BUFS_PER_THREAD 4
 #define MAX_WRITE_BUFS 1024
+#define MAX_LAYOUT_AHEAD_MB (64 * 1024)
+#define MAX_LAYOUT_COMMIT_EVERY (1 << 20)
 
 static int
 env_int(const char *name, int def, int lo, int hi, int *out)
@@ -145,6 +149,17 @@ opends_aisio_config_read(struct aisio_config *cfg)
 		return -EINVAL;
 	}
 	cfg->device_heap_nbytes = (size_t)n << 20;
+
+	if (env_int(ENV_LAYOUT_AHEAD_MB, 0, 0, MAX_LAYOUT_AHEAD_MB, &n) < 0) {
+		return -EINVAL;
+	}
+	cfg->layout_ahead_nbytes = (uint64_t)n << 20;
+
+	if (env_int(ENV_LAYOUT_COMMIT_EVERY, 1, 0, MAX_LAYOUT_COMMIT_EVERY,
+	            &n) < 0) {
+		return -EINVAL;
+	}
+	cfg->layout_commit_every = (uint32_t)n;
 
 	if (env_int(ENV_WRITE_BUF_MB, DEFAULT_WRITE_BUF_MB, 1, MAX_WRITE_BUF_MB,
 	            &n) < 0) {

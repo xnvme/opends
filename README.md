@@ -247,6 +247,13 @@ the open.
   which changes nothing for a process that uses files only.
 - `OPENDS_AISIO_LAYOUT_LEASE`: `1` makes the lease on a registered file a
   layout lease (below). Default off. Experimental.
+- `OPENDS_AISIO_LAYOUT_COMMIT_EVERY`: Under a layout lease, how many writes
+  to new blocks go between two commits (below). Default 1, a commit at every
+  such write. `0` keeps every commit until a read through the driver, a
+  break of the lease or the deregistration. Experimental.
+- `OPENDS_AISIO_LAYOUT_AHEAD_MB`: Under a layout lease, how much a write at
+  the end of a file asks the file system for, in MiB, when that is more than
+  the write (below). Default 0, the write only. Experimental.
 - `OPENDS_AISIO_WRITE_BUF_MB`: Size of one pinned host buffer a write is staged
   through, in MiB. Default 16. A larger write goes through its buffer in
   rounds.
@@ -376,6 +383,18 @@ Against the lease above:
   map from before it, and the next read or write maps the file again under
   the same lease. Both calls wait for the file system's log, so such a write
   costs more than a write in place, which makes neither.
+- Both calls can be taken off the path of such a write. With
+  `OPENDS_AISIO_LAYOUT_AHEAD_MB` a write at the end of the file asks for the
+  blocks of the writes that follow, and those make no call for their blocks.
+  The blocks that no write fills stay with the file, past its end, until it
+  is truncated. With `OPENDS_AISIO_LAYOUT_COMMIT_EVERY` the commit of a write
+  is kept and made later, with the commits of the writes next to it. Until
+  its commit a write does not show through the kernel: the file has not
+  grown, and its blocks read as zeros. The driver commits before a read
+  through the same handle. xal commits before it gives the lease up, so
+  before a write through the kernel goes on, and at the deregistration. A
+  process that ends without deregistering loses the writes whose commit was
+  kept.
 - A write that the kernel carries breaks the driver's own lease. The driver
   lets the reads and the writes by DMA in flight on that file finish first
   and holds new ones back until the write is done, and the next read or write
