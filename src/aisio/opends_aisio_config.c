@@ -18,6 +18,7 @@
 #define ENV_CPU_MASK "OPENDS_AISIO_CPU_MASK"
 #define ENV_ASSUME_ALIGNED_ONLY "OPENDS_AISIO_ASSUME_ALIGNED_ONLY"
 #define ENV_IDLE_SPIN "OPENDS_AISIO_IDLE_SPIN"
+#define ENV_READ_ADMISSION "OPENDS_AISIO_READ_ADMISSION"
 #define ENV_HOMI_ID "OPENDS_AISIO_HOMI_ID"
 #define ENV_HOST_HEAP_MB "OPENDS_AISIO_HOST_HEAP_MB"
 #define ENV_DEVICE_HEAP_MB "OPENDS_AISIO_DEVICE_HEAP_MB"
@@ -108,6 +109,9 @@ opends_aisio_config_read(struct aisio_config *cfg)
 
 	const char *aligned = getenv(ENV_ASSUME_ALIGNED_ONLY);
 	cfg->assume_aligned_only = aligned && aligned[0] && aligned[0] != '0';
+
+	const char *admission = getenv(ENV_READ_ADMISSION);
+	cfg->read_admission = !admission || admission[0] != '0';
 
 	const char *raw = getenv(ENV_RAW_BLOCK);
 	cfg->raw_block_enabled = raw && raw[0] && raw[0] != '0';
