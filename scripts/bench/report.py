@@ -5,9 +5,9 @@
 Reads every history.jsonl under the input dirs (one record per leg, written by
 cijoe-scripts/bench_run.py) and, per opends (dataset, mode), renders a MiB/s
 matrix over (io_threads x queue_depth). Legs run with
-OPENDS_AISIO_ASSUME_ALIGNED_ONLY=1 or a non-default OPENDS_AISIO_IDLE_SPIN
-get their own sections rather than sharing those cells, and stay out of the
-plot. When cufile legs are present among the
+OPENDS_AISIO_ASSUME_ALIGNED_ONLY=1, a non-default OPENDS_AISIO_IDLE_SPIN or
+OPENDS_AISIO_READ_ADMISSION=0 get their own sections rather than sharing
+those cells, and stay out of the plot. When cufile legs are present among the
 records, also renders a cuFile-vs-OpenDS table per (queue_depth, io_threads)
 point. Writes report.md and sweep.csv (all backends) to the output dir, plus
 report.png unless --no-plot (needs matplotlib).
@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _helpers import ROOT, iter_history, ok
 
 SHIPPED_KNOBS = {"assume_aligned_only": 0, "idle_spin_us": 200,
-                 "busy_spin": 0}
+                 "busy_spin": 0, "read_admission": 1}
 
 # The lines run from light for the fewest threads to dark for the most.
 # The other colors are the plot's background, text and grid.
@@ -68,17 +68,20 @@ def _collect(in_dirs):
         aa = cfg.get("assume_aligned_only")
         spin = cfg.get("idle_spin_us")
         busy = cfg.get("busy_spin")
+        admission = cfg.get("read_admission")
         rows.append({"backend": cfg.get("backend"),
                      "dataset": cfg.get("dataset"), "mode": cfg.get("mode"),
                      "io_threads": t, "queue_depth": q,
                      "assume_aligned_only": int(bool(aa)),
                      "idle_spin_us": spin, "busy_spin": int(bool(busy)),
+                     "read_admission": admission,
                      "mib_s": res.get("mib_s"), "iops": res.get("iops"),
                      "error": rec.get("error")})
         if cfg.get("backend") == "opends":
             knobs = {"assume_aligned_only": int(bool(aa)),
                      "idle_spin_us": spin,
-                     "busy_spin": int(bool(busy))}
+                     "busy_spin": int(bool(busy)),
+                     "read_admission": admission}
             parts = [f"{k}={v}" for k, v in knobs.items()
                      if v is not None and v != SHIPPED_KNOBS[k]]
             if not parts:
@@ -326,6 +329,7 @@ def main():
                                           "io_threads", "queue_depth",
                                           "assume_aligned_only",
                                           "idle_spin_us", "busy_spin",
+                                          "read_admission",
                                           "mib_s", "iops", "error"])
         w.writeheader()
         w.writerows(rows)

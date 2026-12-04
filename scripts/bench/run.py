@@ -5,15 +5,16 @@
 Every suite sweeps its own knob grid into cijoe-output-bench/<suite>/.
 cufile has no knobs: its sweep is the singleton, one run of the whole suite.
 opends runs the config list in scripts/bench/sweep.toml. --full-sweep runs the
-whole io_threads x queue_depth x assume_aligned_only x idle_spin cross product
-instead, --sweep-file swaps in another list, and the knob flags sweep the
-values they name, each knob they leave out at its aisio default.
+whole io_threads x queue_depth x assume_aligned_only x idle_spin x
+read_admission cross product instead, --sweep-file swaps in another list, and
+the knob flags sweep the values they name, each knob they leave out at its
+aisio default.
 
 Either way the HOMI/qublk stack comes up once, each config runs the bench steps
-into opends/t<t>_q<q>[_aligned][_spin<v>][_busy]/ with the aisio knobs passed
-through the environment, and the stack is torn down. Both suites set the CPU
-governor for the run and restore it in teardown. Restrict with --suite,
---mode, --dataset.
+into opends/t<t>_q<q>[_aligned][_spin<v>][_busy][_noadmit]/ with the aisio
+knobs passed through the environment, and the stack is torn down. Both suites
+set the CPU governor for the run and restore it in teardown. Restrict with
+--suite, --mode, --dataset.
 
 An assume_aligned_only leg rejects any read with a sub-LBA tail, so datasets
 whose files are not LBA-multiples fail by construction. Those legs are recorded
@@ -50,12 +51,14 @@ DEFAULT_CONFIGS = Path(__file__).resolve().parent / "sweep.toml"
 GRID_AXES = {"io_threads": [1, 2, 4, 8],
              "queue_depth": [1, 2, 4, 8, 16, 32, 64, 128, 256, 512],
              "assume_aligned_only": [0, 1],
-             "idle_spin": [0, 200, "busy"]}
+             "idle_spin": [0, 200, "busy"],
+             "read_admission": [1, 0]}
 
 # The aisio defaults. A knob the flags leave out sweeps this one value, so
 # --io-threads 1 is one leg, not a plane.
 KNOB_DEFAULTS = {"io_threads": 1, "queue_depth": 256,
-                 "assume_aligned_only": 0, "idle_spin": 200}
+                 "assume_aligned_only": 0, "idle_spin": 200,
+                 "read_admission": 1}
 
 CUFILE_SETUP = ["check_stack_down", "cpu_governor", "load_nvidia_fs", "meta", "bind_nvme", "mount"]
 
@@ -111,13 +114,15 @@ def _run_cufile(args, modes, datasets):
 
 def _axis_configs(axes, modes, datasets):
     """The cross product of the axes, in sweep order."""
-    for s in axes["idle_spin"]:
-        for a in axes["assume_aligned_only"]:
-            for t in axes["io_threads"]:
-                for q in axes["queue_depth"]:
-                    yield {"io_threads": t, "queue_depth": q,
-                           "assume_aligned_only": a, "idle_spin": s,
-                           "datasets": datasets, "mode": modes}
+    for r in axes["read_admission"]:
+        for s in axes["idle_spin"]:
+            for a in axes["assume_aligned_only"]:
+                for t in axes["io_threads"]:
+                    for q in axes["queue_depth"]:
+                        yield {"io_threads": t, "queue_depth": q,
+                               "assume_aligned_only": a, "idle_spin": s,
+                               "read_admission": r,
+                               "datasets": datasets, "mode": modes}
 
 
 def _leg_name(p):
@@ -127,11 +132,12 @@ def _leg_name(p):
     s = p["idle_spin"]
     return (f"t{p['io_threads']}_q{p['queue_depth']}"
             + ("_aligned" if p["assume_aligned_only"] else "")
-            + ("_busy" if s == "busy" else f"_spin{s}" if s != 200 else ""))
+            + ("_busy" if s == "busy" else f"_spin{s}" if s != 200 else "")
+            + ("" if p.get("read_admission", 1) else "_noadmit"))
 
 
 CONFIG_KEYS = {"io_threads", "queue_depth", "datasets", "mode",
-               "assume_aligned_only", "idle_spin", "name"}
+               "assume_aligned_only", "idle_spin", "read_admission", "name"}
 
 
 def _file_configs(path, fail):
@@ -159,6 +165,10 @@ def _file_configs(path, fail):
         if isinstance(spin, bool) or (not isinstance(spin, int)
                                       and spin != "busy"):
             fail(f"{where} needs an integer idle_spin, or \"busy\"")
+        # the one knob a config may leave out: on, as aisio has it
+        if p.setdefault("read_admission", 1) not in (0, 1) or isinstance(
+                p["read_admission"], bool):
+            fail(f"{where} needs a read_admission of 0 or 1")
         if not isinstance(p.get("datasets"), list) or not p["datasets"]:
             fail(f"{where} needs a datasets list")
         unknown = set(p["datasets"]) - set(DATASETS)
@@ -201,13 +211,15 @@ def _run_opends(args, modes, datasets, configs):
             t, q = p["io_threads"], p["queue_depth"]
             a = p["assume_aligned_only"]
             s = p["idle_spin"]
+            r = p["read_admission"]
+            os.environ["OPENDS_AISIO_READ_ADMISSION"] = str(r)
             os.environ["OPENDS_AISIO_IDLE_SPIN"] = str(s)
             os.environ["OPENDS_AISIO_IO_THREADS"] = str(t)
             os.environ["OPENDS_AISIO_QUEUE_DEPTH"] = str(q)
             os.environ["OPENDS_AISIO_ASSUME_ALIGNED_ONLY"] = str(a)
             leg = _leg_name(p)
             print(f"\n=== opends [{i}/{len(plan)}] io_threads={t} queue_depth={q} "
-                  f"assume_aligned_only={a} idle_spin={s}"
+                  f"assume_aligned_only={a} idle_spin={s} read_admission={r}"
                   f": {', '.join(steps)} ===", flush=True)
             rc = run_cijoe(suite, "meta", *steps, out=f"{out}/{leg}",
                            check=False)
@@ -256,8 +268,8 @@ grid = parser.add_argument_group("opends sweep configs")
 which = grid.add_mutually_exclusive_group()
 which.add_argument("--full-sweep", action="store_true",
                    help="Sweep the whole io_threads x queue_depth x "
-                        "assume_aligned_only x idle_spin cross product "
-                        "instead of the config list.")
+                        "assume_aligned_only x idle_spin x read_admission "
+                        "cross product instead of the config list.")
 which.add_argument("--sweep-file", metavar="FILE",
                    help="Run the configs listed in FILE (TOML) instead of the "
                         "default list, scripts/bench/sweep.toml. A config "
@@ -286,6 +298,10 @@ grid.add_argument("--idle-spin", type=_spin_list, metavar="LIST",
                        "naps and burns a core, so pair it with --cpu-mask. "
                        "Anything but 200 writes to t<t>_q<q>_spin<v>/ or "
                        "_busy/.")
+grid.add_argument("--read-admission", type=_int_list, metavar="LIST",
+                  help="Comma-separated OPENDS_AISIO_READ_ADMISSION values. "
+                       "Default 1. With 0 no read waits for the drive to "
+                       "drain, and the leg writes to t<t>_q<q>_noadmit/.")
 grid.add_argument("--skip-setup", action="store_true",
                   help="Assume the HOMI stack is already up.")
 grid.add_argument("--keep-stack", action="store_true",

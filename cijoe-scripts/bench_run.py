@@ -47,7 +47,7 @@ def _parse_summary(text):
 
 def _append_record(cijoe, args, log_name, text, io_threads, queue_depth,
                    cpu_mask, assume_aligned_only, idle_spin, busy_spin,
-                   error=None):
+                   read_admission, error=None):
     artifacts = Path(cijoe.output_path) / "artifacts"
     meta_path = artifacts / "meta.json"
     if not meta_path.is_file():
@@ -81,6 +81,8 @@ def _append_record(cijoe, args, log_name, text, io_threads, queue_depth,
             "idle_spin_us": int(idle_spin) if opends and idle_spin is not None
             else None,
             "busy_spin": bool(busy_spin) if opends else None,
+            "read_admission": int(not read_admission.startswith("0"))
+            if opends and read_admission else None,
             "n": 1,
         },
         "result": _parse_summary(text),
@@ -131,10 +133,11 @@ def main(args, cijoe):
     spin = os.environ.get("OPENDS_AISIO_IDLE_SPIN")
     busy_spin = spin == "busy"
     idle_spin = None if busy_spin else spin
+    admission = os.environ.get("OPENDS_AISIO_READ_ADMISSION")
     knobs = (f" io_threads={io_threads} queue_depth={queue_depth}"
              f" cpu_mask={cpu_mask}"
              f" assume_aligned_only={int(assume_aligned_only)}"
-             f" idle_spin={spin}"
+             f" idle_spin={spin} read_admission={admission}"
              if args.backend == "opends" else "")
     print(f"--- {args.backend} {args.data_dir} {args.mode} "
           f"(batches={args.batches} batch_size={args.batch_size}{knobs}) ---",
@@ -161,6 +164,8 @@ def main(args, cijoe):
             env += "OPENDS_AISIO_ASSUME_ALIGNED_ONLY='1' "
         if spin:
             env += f"OPENDS_AISIO_IDLE_SPIN='{spin}' "
+        if admission:
+            env += f"OPENDS_AISIO_READ_ADMISSION='{admission}' "
 
     filperf = [
         f"{env}prlimit --nofile={NOFILE}:{NOFILE} --",
@@ -188,7 +193,8 @@ def main(args, cijoe):
     log.info(f"wrote {out}")
     _append_record(cijoe, args, out.name, state.output(), io_threads,
                    queue_depth, cpu_mask, assume_aligned_only, idle_spin,
-                   busy_spin, error=f"filperf rc={err}" if err else None)
+                   busy_spin, admission,
+                   error=f"filperf rc={err}" if err else None)
     if err:
         log.warning(f"{args.data_dir}/{args.mode}: filperf rc={err} under "
                     f"assume_aligned_only; recorded and continuing")
