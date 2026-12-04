@@ -5,6 +5,10 @@
 # against it and run what it holds.
 INSTALL_PREFIX=${1:-/usr/local}
 MESON_ARGS=()
+# The toolkit is at /usr/local/cuda for every job; a login need not have it on PATH
+if ! command -v nvcc > /dev/null && [ -x /usr/local/cuda/bin/nvcc ]; then
+	export PATH="/usr/local/cuda/bin:$PATH"
+fi
 if [ "$INSTALL_PREFIX" != /usr/local ]; then
 	MESON_ARGS=(--prefix "$INSTALL_PREFIX" --libdir lib)
 	export PATH="$INSTALL_PREFIX/bin:$PATH"
