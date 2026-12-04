@@ -32,6 +32,9 @@
 #include <libxal.h>
 #include <libxnvme.h>
 
+/* No more than the workers (opends_aisio_config.c), since a device with no
+ * worker cannot be read. */
+#define MAX_DEVICES 15
 #define MAX_BUF_ENTRIES 8192
 #define DEFAULT_BOUNCE_SIZE (128 * 1024)
 #define NVME_MAX_NLB 65536
@@ -80,6 +83,8 @@ struct map_run {
 };
 #define MAX_MAP_RUNS MAX_BUF_ENTRIES
 
+struct nvme_device;
+
 struct registered_file {
 	int fd;
 	int oflags;
@@ -95,6 +100,7 @@ struct registered_file {
 	pthread_mutex_t lock; /* orders the map again against acquires */
 	uint32_t wr_started;  /* writes through OpenDS: dispatched */
 	uint32_t wr_done;     /* and completed */
+	struct nvme_device *dev;
 };
 
 struct opends_stream {
@@ -246,6 +252,7 @@ struct kernel_read {
 
 struct io_worker {
 	struct driver *drv;
+	struct nvme_device *dev;
 	struct xnvme_queue *queue;
 	struct kernel_read kread;
 	void *edge_buf; /* one block, for the edges of a staged write */
@@ -257,19 +264,48 @@ struct io_worker {
 	pthread_t thread;
 };
 
-struct driver {
-	/* NVMe device the HOMI server owns */
+/* An xnvme_dev on a controller, and the workers that submit on it. */
+struct handle {
+	const char *be;
+	struct xnvme_dev *xdev;
+	struct io_worker *workers;
+	int n_workers;
+	uint32_t rr_next;
+};
+#define MAX_HANDLES 1
+
+struct nvme_device {
 	char dev_uri[XNVME_IDENT_URI_LEN];
-	struct aisio_config cfg; /* from the environment at open */
-	/* opened on the mount in the read-lease mode (xal_attach) */
+	/* mountpoint of its filesystem, empty when none is named */
+	char mount[AISIO_CONFIG_MOUNT_MAXLEN];
+	/* its own handle, opened on the mount in the read-lease mode
+	 * (xal_attach) */
 	struct xal *xal;
 	int attach_rc; /* why the attach failed; it is tried only once */
-	struct xnvme_dev *xdev;
 	uint32_t nsid;
 	uint32_t lba_size;
 	uint32_t lba_shift;
 	uint32_t mdts_nbytes;
 	uint64_t ns_nbytes;
+	int fs_read_rc;      /* 1 while the read of the first block is out */
+	bool fs_found;       /* the namespace starts with a file system */
+	uint8_t fs_uuid[16]; /* its unique id, as xal reads it */
+	struct handle handles[MAX_HANDLES];
+	int n_handles;
+
+	/* Read admission, see admit_read(). Under admit_lock. */
+	pthread_mutex_t admit_lock;
+	uint32_t active_reads;   /* admitted, commands not all done */
+	uint64_t next_lba;       /* where the last admitted read ends */
+	uint64_t waiting_ticket; /* oldest read refused, NO_WAITER if none */
+};
+
+struct driver {
+	struct nvme_device devices[MAX_DEVICES];
+	int n_devices;
+	struct aisio_config cfg;  /* from the environment at open */
+	uint32_t max_lba_size;    /* largest over the devices */
+	uint32_t min_mdts_nbytes; /* smallest over the devices */
 	struct buf_entry bufs[MAX_BUF_ENTRIES]; /* sorted by base */
 	int buf_count;
 	size_t chunk_nbytes; /* allocation granularity registrations round to */
@@ -294,20 +330,12 @@ struct driver {
 
 	struct registered_file *handles; /* under reg_lock */
 
-	struct io_worker *workers;
-	uint32_t rr_next;
 	uint64_t next_ticket; /* under submit_lock */
 	pthread_mutex_t submit_lock;
 	pthread_mutex_t reg_lock;
 	pthread_mutex_t alloc_lock;
 	pthread_mutex_t attach_lock;
 	bool stop;
-
-	/* Read admission, see admit_read(). Under admit_lock. */
-	pthread_mutex_t admit_lock;
-	uint32_t active_reads;   /* admitted, commands not all done */
-	uint64_t next_lba;       /* where the last admitted read ends */
-	uint64_t waiting_ticket; /* oldest read refused, NO_WAITER if none */
 };
 
 /* Shared between the backend's source files, hidden from the library's
@@ -342,7 +370,7 @@ void opends_write_poll(struct io_worker *w, struct file_op *op);
 void opends_kernel_read_start(struct io_worker *w, struct file_op *op,
                               uint8_t *dst, size_t size, uint64_t req_start);
 void opends_kernel_read_poll(struct io_worker *w);
-int opends_kernel_read_setup(struct driver *d, struct io_worker *w);
+int opends_kernel_read_setup(struct io_worker *w);
 void opends_kernel_read_teardown(struct io_worker *w);
 
 #endif /* OPENDS_AISIO_H_ */
