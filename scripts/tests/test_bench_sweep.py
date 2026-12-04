@@ -106,6 +106,7 @@ class Leg(unittest.TestCase):
                              batch_size=1, mode="stream", mnt=None)
             self.assertEqual(bench_run.main(args, cijoe), 0)
             record = json.loads((artifacts / "history.jsonl").read_text())
+            self.recorded = record["config"]
             return cijoe.cmd, record["config"]["read_admission"]
 
     def test_off_reaches_filperf_and_the_record(self):
@@ -117,6 +118,13 @@ class Leg(unittest.TestCase):
         cmd, recorded = self.run_leg("1")
         self.assertIn(f"{KNOB}='1' ", cmd)
         self.assertEqual(recorded, 1)
+
+    def test_a_batch_size_for_the_dataset_reaches_filperf_and_the_record(self):
+        os.environ["OPENDS_BENCH_BATCH_SIZE"] = "imagenetish=9,tiktokish=256"
+        self.addCleanup(os.environ.pop, "OPENDS_BENCH_BATCH_SIZE", None)
+        cmd, _ = self.run_leg("1")
+        self.assertIn("--batches 1 --batch-size 256", cmd)
+        self.assertEqual(self.recorded["batch_size"], 256)
 
     def test_unset_is_left_to_the_driver(self):
         cmd, recorded = self.run_leg(None)

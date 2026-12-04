@@ -252,6 +252,13 @@ parser.add_argument("--batches", action="append", metavar="DS=N",
                          "to lengthen its measurement window. Repeatable. "
                          "Forwarded via OPENDS_BENCH_BATCHES; batch-size, the "
                          "concurrency under study, is unchanged.")
+parser.add_argument("--batch-size", action="append", metavar="DS=N",
+                    help="Override the batch size for a dataset (e.g. "
+                         "imagenetish=256), for a machine that cannot register "
+                         "the buffers of the bench's own size. Repeatable. "
+                         "Forwarded via OPENDS_BENCH_BATCH_SIZE. A leg at "
+                         "another batch size measures another concurrency; "
+                         "its record names the size it ran with.")
 parser.add_argument("--cpu-mask", metavar="MASK",
                     help="Pin aisio IO workers round-robin to the CPUs in "
                          "this hex mask (e.g. 0x3f = cores 0-5); 0x0 or "
@@ -310,13 +317,14 @@ args = parser.parse_args()
 
 datasets = args.dataset or DATASETS
 modes = args.mode or MODES
-if args.batches:
-    for spec in args.batches:
+for flag, specs in (("BATCHES", args.batches), ("BATCH_SIZE", args.batch_size)):
+    for spec in specs or []:
         ds, _, n = spec.partition("=")
         if not ds or not n.isdigit() or int(n) == 0:
-            parser.error("--batches expects <dataset>=<positive integer>, "
-                         f"got {spec!r}")
-    os.environ["OPENDS_BENCH_BATCHES"] = ",".join(args.batches)
+            parser.error(f"--{flag.lower().replace('_', '-')} expects "
+                         f"<dataset>=<positive integer>, got {spec!r}")
+    if specs:
+        os.environ[f"OPENDS_BENCH_{flag}"] = ",".join(specs)
 if args.cpu_mask:
     os.environ["OPENDS_AISIO_CPU_MASK"] = args.cpu_mask
 

@@ -94,18 +94,19 @@ def _append_record(cijoe, args, log_name, text, io_threads, queue_depth,
         f.write(json.dumps(record) + "\n")
 
 
-def _batches_override(data_dir, default):
-    """Per-dataset batches override from OPENDS_BENCH_BATCHES ("ds=N,ds=N").
+def _override(env, data_dir, default):
+    """Per-dataset override of a leg's number from env ("ds=N,ds=N"):
+    OPENDS_BENCH_BATCHES for the batches, OPENDS_BENCH_BATCH_SIZE for their size.
 
     Returns None (fails the step) on a matching entry whose count is not
     a positive integer.
     """
-    spec = os.environ.get("OPENDS_BENCH_BATCHES", "")
+    spec = os.environ.get(env, "")
     for item in spec.split(","):
         ds, _, n = item.partition("=")
         if ds.strip() == data_dir and n.strip():
             if not n.strip().isdigit() or int(n) == 0:
-                log.error(f"OPENDS_BENCH_BATCHES: {item.strip()!r} is not "
+                log.error(f"{env}: {item.strip()!r} is not "
                           "<dataset>=<positive integer>")
                 return None
             return int(n)
@@ -122,8 +123,10 @@ def add_args(parser):
 
 
 def main(args, cijoe):
-    args.batches = _batches_override(args.data_dir, args.batches)
-    if args.batches is None:
+    args.batches = _override("OPENDS_BENCH_BATCHES", args.data_dir, args.batches)
+    args.batch_size = _override("OPENDS_BENCH_BATCH_SIZE", args.data_dir,
+                                args.batch_size)
+    if args.batches is None or args.batch_size is None:
         return 1
     io_threads = os.environ.get("OPENDS_AISIO_IO_THREADS")
     queue_depth = os.environ.get("OPENDS_AISIO_QUEUE_DEPTH")
