@@ -19,6 +19,19 @@ if [ ! -d "/sys/bus/pci/devices/$BDF" ]; then
 	exit 1
 fi
 
+# A drive on vfio-pci or uio_pci_generic that no stack here took from nvme may
+# be where its machine keeps it, and is not taken from there.
+DRIVER=$(basename "$(readlink "/sys/bus/pci/devices/$BDF/driver" 2>/dev/null)" 2>/dev/null)
+case "$DRIVER" in
+	vfio-pci | uio_pci_generic)
+		if [ "$(cat "/run/homi/nvme_driver.$BDF" 2>/dev/null)" != nvme ]; then
+			echo "error: $BDF is on $DRIVER, and no stack here took it from nvme: the machine keeps it there, or a run left it" >&2
+			echo "error: this step needs it on nvme; $HERE/rebind_nvme.sh $BDF puts it there" >&2
+			exit 1
+		fi
+		;;
+esac
+
 # A HOMI stack leaked by an aborted prior run still owns this controller via
 # upcie; tear it down first, or it contends with the kernel nvme driver bound
 # below and wedges the device.
@@ -42,6 +55,8 @@ if [ "$DRIVER" != "nvme" ]; then
 	echo "$BDF" > /sys/bus/pci/drivers/nvme/bind
 	udevadm settle
 fi
+# the drive is home, however it got there
+rm -f "/run/homi/nvme_driver.$BDF"
 
 NS=$("$HERE/resolve_nvme_ns.sh" "$BDF") || {
 	echo "available block devices:" >&2

@@ -178,7 +178,10 @@ echo $BDF > /sys/bus/pci/drivers/nvme/bind
 
 `tasks/steps/homi_stack_up.sh` and `homi_stack_down.sh` do the same in one
 call, with waits and checks. They bind the driver that fits the IOMMU's mode,
-or the one `HOMI_NVME_DRIVER` names.
+or the one `HOMI_NVME_DRIVER` names. A drive that is on `vfio-pci` or
+`uio_pci_generic` already stays there, also after the stack is down. The
+steps that need it on the kernel driver, as the tests and the cuFile legs
+do, stop on such a drive.
 
 ## Backends
 

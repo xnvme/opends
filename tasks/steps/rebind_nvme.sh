@@ -12,6 +12,7 @@ BDF=$1
 CUR=$(basename "$(readlink "/sys/bus/pci/devices/$BDF/driver")" 2>/dev/null)
 if [ "$CUR" = nvme ]; then
 	echo "$BDF already bound to nvme"
+	rm -f "/run/homi/nvme_driver.$BDF"
 	exit 0
 fi
 
@@ -34,4 +35,6 @@ if [ "$DRIVER" != "nvme" ]; then
 	echo "error: $BDF bound to $DRIVER, expected nvme"
 	exit 1
 fi
+# the record of homi_stack_up.sh has served, also when this ran by hand
+rm -f "/run/homi/nvme_driver.$BDF"
 echo "$BDF bound to nvme"

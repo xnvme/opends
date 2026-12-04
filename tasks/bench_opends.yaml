@@ -12,7 +12,8 @@ doc: |
   the dataset from the directory, as on the cufile path, and opens each
   file by path; the aisio backend maps each file under a lease and drives
   its own I/O queues on the controller homi holds up, DMAing straight to
-  GPU memory. homi_stack_down tears the stack down and rebinds nvme.
+  GPU memory. homi_stack_down tears the stack down and gives the drive
+  back to the driver it was on.
 
   Prerequisites and artifacts: as in bench_cufile.yaml.
 
