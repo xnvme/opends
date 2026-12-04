@@ -12,7 +12,9 @@ filperf logs, and `report.md`, the rendered report.
 
 | snapshot | job | run |
 | --- | --- | --- |
+| [`20261204-9c6380c-maxlab-h124314`](snapshots/20261204-9c6380c-maxlab-h124314/report.md) | maxlab | by hand |
 | [`20261204-4e8b5ea-maxlab-h100119`](snapshots/20261204-4e8b5ea-maxlab-h100119/report.md) | maxlab | by hand |
+| [`20261204-2ade4b9-maxlab-h115706`](snapshots/20261204-2ade4b9-maxlab-h115706/report.md) | maxlab | by hand |
 | [`20261203-9fa5e8b-bench-kv-cache-lmcache-47077415455`](snapshots/20261203-9fa5e8b-bench-kv-cache-lmcache-47077415455/report.md) | bench-kv-cache-lmcache | [47077415455](https://github.com/xnvme/opends/actions/runs/47077415455) |
 | [`20261203-9fa5e8b-bench-cufile-47077415455`](snapshots/20261203-9fa5e8b-bench-cufile-47077415455/report.md) | bench-cufile | [47077415455](https://github.com/xnvme/opends/actions/runs/47077415455) |
 | [`20261203-1fa3712-bench-file-transfer-nixl-47093773022`](snapshots/20261203-1fa3712-bench-file-transfer-nixl-47093773022/report.md) | bench-file-transfer-nixl | [47093773022](https://github.com/xnvme/opends/actions/runs/47093773022) |

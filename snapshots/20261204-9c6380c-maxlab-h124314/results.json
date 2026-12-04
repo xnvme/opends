@@ -1,0 +1,1090 @@
+{
+ "schema_version": 1,
+ "job": "bench",
+ "generated": "2026-12-04T12:43:14+00:00",
+ "records_schema_version": 3,
+ "opends": {
+  "sha": "9c6380ced14ad107b29b84f30760854b2d4da6b6",
+  "dirty": false
+ },
+ "deps": {
+  "xnvme": {
+   "sha": "e9d3318cb4bbab438207f8561e12e2acaff7b571",
+   "ref": "v0.8.0",
+   "dirty": false
+  },
+  "xal": {
+   "sha": "19b581e059cdb84cdc98601f9787f2e2747810c3",
+   "ref": "v0.5.0",
+   "dirty": false
+  },
+  "fil": {
+   "sha": "0bcddd3e7040bec8d78b2fce573003a8c4702514",
+   "ref": "v0.6.0",
+   "dirty": false
+  }
+ },
+ "env": {
+  "hostname": "dskbd081",
+  "kernel": "7.0.0-27-generic",
+  "kernel_cmdline": "BOOT_IMAGE=/vmlinuz-7.0.0-27-generic root=UUID=db3bb021-e1b1-420e-b04d-32fad79221f9 ro nvme_core.multipath=0 nvme.poll_queues=32 intel_iommu=on amd_iommu=on console=tty0 console=ttyS1,115200n8 console=ttyS0,115200n8",
+  "cpu_model": "Intel(R) Xeon(R) Gold 6442Y",
+  "cpu_governor": "schedutil",
+  "cuda": "13.3",
+  "nvme_bdf": "0000:61:00.0",
+  "nvme_model": "Samsung PM175x",
+  "nvme_link": "32GT/s x4",
+  "fs": {
+   "meta-data": {
+    "meta-data": "/dev/ublkb0",
+    "isize": "512",
+    "agcount": "96",
+    "agsize": "78127103",
+    "sectsz": "512",
+    "attr": "2",
+    "projid32bit": "1",
+    "crc": "1",
+    "finobt": "1",
+    "sparse": "1",
+    "rmapbt": "1",
+    "reflink": "0",
+    "bigtime": "1",
+    "inobtcount": "1",
+    "nrext64": "1",
+    "exchange": "0",
+    "metadir": "0"
+   },
+   "data": {
+    "bsize": "4096",
+    "blocks": "7500201888",
+    "imaxpct": "5",
+    "sunit": "1",
+    "swidth": "4"
+   },
+   "naming": {
+    "bsize": "4096",
+    "ascii-ci": "0",
+    "ftype": "1",
+    "parent": "0"
+   },
+   "log": {
+    "bsize": "4096",
+    "blocks": "521728",
+    "version": "2",
+    "sectsz": "512",
+    "sunit": "1",
+    "lazy-count": "1"
+   },
+   "realtime": {
+    "extsz": "4096",
+    "blocks": "0",
+    "rtextents": "0",
+    "rgcount": "0",
+    "rgsize": "0",
+    "zoned": "0",
+    "start": "0",
+    "reserved": "0"
+   }
+  },
+  "gpu_model": "NVIDIA H100 PCIe",
+  "hugepages_2m": 12288
+ },
+ "ci": null,
+ "records": [
+  {
+   "leg": "opends/t1_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:22:38+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 19.912421,
+    "prep_time_s": 14.16705,
+    "io_time_s": 4.498527,
+    "files_per_s": 61710.226753,
+    "mib_s": 6620.556009,
+    "iops": 61710.226753,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t1_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:22:38+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 12.445896,
+    "prep_time_s": 6.461988,
+    "io_time_s": 4.846195,
+    "files_per_s": 98731.343035,
+    "mib_s": 10592.511765,
+    "iops": 98731.343035,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t1_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:21:13+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 19.930609,
+    "prep_time_s": 13.706479,
+    "io_time_s": 5.008716,
+    "files_per_s": 61653.911842,
+    "mib_s": 6614.466465,
+    "iops": 61653.911842,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t1_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:21:13+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 15.19104,
+    "prep_time_s": 6.266581,
+    "io_time_s": 7.79691,
+    "files_per_s": 80889.788958,
+    "mib_s": 8678.472161,
+    "iops": 80889.788958,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t1_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:24:02+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 19.949468,
+    "prep_time_s": 13.641875,
+    "io_time_s": 5.098076,
+    "files_per_s": 61595.627818,
+    "mib_s": 6608.432837,
+    "iops": 61595.627818,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t1_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:24:02+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 12.449786,
+    "prep_time_s": 6.637283,
+    "io_time_s": 4.68425,
+    "files_per_s": 98700.4934,
+    "mib_s": 10589.481899,
+    "iops": 98700.4934,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t1_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:19:22+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 27.63255,
+    "prep_time_s": 14.544684,
+    "io_time_s": 11.837525,
+    "files_per_s": 44469.294667,
+    "mib_s": 4771.124237,
+    "iops": 44469.294667,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t1_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:19:22+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 1,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 30.623138,
+    "prep_time_s": 6.31881,
+    "io_time_s": 23.149273,
+    "files_per_s": 40126.521129,
+    "mib_s": 4304.961721,
+    "iops": 40126.521129,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t2_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:28:19+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 23.022011,
+    "prep_time_s": 19.425284,
+    "io_time_s": 1.456031,
+    "files_per_s": 53375.006212,
+    "mib_s": 5726.230503,
+    "iops": 53375.006212,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t2_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:28:19+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 13.23885,
+    "prep_time_s": 8.528837,
+    "io_time_s": 2.931505,
+    "files_per_s": 92817.730934,
+    "mib_s": 9957.918737,
+    "iops": 92817.730934,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t2_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:26:54+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.657775,
+    "prep_time_s": 14.2493,
+    "io_time_s": 4.667526,
+    "files_per_s": 59483.655763,
+    "mib_s": 6381.670946,
+    "iops": 59483.655763,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t2_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:26:54+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 13.002498,
+    "prep_time_s": 8.116839,
+    "io_time_s": 2.982559,
+    "files_per_s": 94504.914714,
+    "mib_s": 10139.305007,
+    "iops": 94504.914714,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t2_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:29:45+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.783304,
+    "prep_time_s": 15.039625,
+    "io_time_s": 4.069609,
+    "files_per_s": 59124.380591,
+    "mib_s": 6343.288699,
+    "iops": 59124.380591,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t2_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:29:45+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 12.947849,
+    "prep_time_s": 7.903643,
+    "io_time_s": 3.555505,
+    "files_per_s": 94903.793947,
+    "mib_s": 10182.045918,
+    "iops": 94903.793947,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t2_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:25:24+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.621345,
+    "prep_time_s": 14.4346,
+    "io_time_s": 4.439578,
+    "files_per_s": 59588.742561,
+    "mib_s": 6392.958763,
+    "iops": 59588.742561,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t2_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:25:24+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 2,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 19.576614,
+    "prep_time_s": 7.519079,
+    "io_time_s": 10.173347,
+    "files_per_s": 62768.769798,
+    "mib_s": 6734.313712,
+    "iops": 62768.769798,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t4_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:34:05+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 22.27043,
+    "prep_time_s": 18.964254,
+    "io_time_s": 1.404742,
+    "files_per_s": 55176.303943,
+    "mib_s": 5919.76467,
+    "iops": 55176.303943,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t4_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:34:05+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 18.136963,
+    "prep_time_s": 7.059259,
+    "io_time_s": 9.627459,
+    "files_per_s": 67751.146047,
+    "mib_s": 7268.993815,
+    "iops": 67751.146047,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t4_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:32:34+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 21.506182,
+    "prep_time_s": 17.130755,
+    "io_time_s": 2.62445,
+    "files_per_s": 57137.06072,
+    "mib_s": 6130.082725,
+    "iops": 57137.06072,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t4_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:32:34+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 18.831136,
+    "prep_time_s": 6.858766,
+    "io_time_s": 10.472682,
+    "files_per_s": 65253.631254,
+    "mib_s": 7001.08539,
+    "iops": 65253.631254,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t4_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:35:36+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.46948,
+    "prep_time_s": 14.113914,
+    "io_time_s": 4.75495,
+    "files_per_s": 60030.834926,
+    "mib_s": 6440.546508,
+    "iops": 60030.834926,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t4_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:35:36+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 18.42526,
+    "prep_time_s": 6.785379,
+    "io_time_s": 10.267825,
+    "files_per_s": 66691.053025,
+    "mib_s": 7155.04315,
+    "iops": 66691.053025,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t4_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:31:09+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.707887,
+    "prep_time_s": 14.766481,
+    "io_time_s": 4.212334,
+    "files_per_s": 59339.710296,
+    "mib_s": 6366.236137,
+    "iops": 59339.710296,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t4_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:31:09+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 4,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 14.391902,
+    "prep_time_s": 7.002447,
+    "io_time_s": 5.669567,
+    "files_per_s": 85381.34557,
+    "mib_s": 9160.74161,
+    "iops": 85381.34557,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t8_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:40:04+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 22.149084,
+    "prep_time_s": 18.888952,
+    "io_time_s": 1.426894,
+    "files_per_s": 55478.592586,
+    "mib_s": 5952.071095,
+    "iops": 55478.592586,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t8_q128_noadmit",
+   "run_timestamp": "2026-12-04T12:40:04+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 128,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 18.240825,
+    "prep_time_s": 6.826684,
+    "io_time_s": 10.048998,
+    "files_per_s": 67365.37377,
+    "mib_s": 7227.465691,
+    "iops": 67365.37377,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t8_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:38:34+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.621984,
+    "prep_time_s": 14.163053,
+    "io_time_s": 4.733603,
+    "files_per_s": 59586.89554,
+    "mib_s": 6392.934874,
+    "iops": 59586.89554,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t8_q32_noadmit",
+   "run_timestamp": "2026-12-04T12:38:34+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 32,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 18.775682,
+    "prep_time_s": 6.958654,
+    "io_time_s": 10.434684,
+    "files_per_s": 65446.358988,
+    "mib_s": 7021.461963,
+    "iops": 65446.358988,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t8_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:41:35+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 21.67686,
+    "prep_time_s": 18.335495,
+    "io_time_s": 1.467391,
+    "files_per_s": 56687.178228,
+    "mib_s": 6081.782875,
+    "iops": 56687.178228,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t8_q512_noadmit",
+   "run_timestamp": "2026-12-04T12:41:35+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 512,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 19.743045,
+    "prep_time_s": 6.874996,
+    "io_time_s": 11.445716,
+    "files_per_s": 62239.640638,
+    "mib_s": 6677.463964,
+    "iops": 62239.640638,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  },
+  {
+   "leg": "opends/t8_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:37:03+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "stream",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 20.642864,
+    "prep_time_s": 14.457836,
+    "io_time_s": 4.505712,
+    "files_per_s": 59526.6227,
+    "mib_s": 6386.412334,
+    "iops": 59526.6227,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_stream.log"
+  },
+  {
+   "leg": "opends/t8_q8_noadmit",
+   "run_timestamp": "2026-12-04T12:37:03+00:00",
+   "config": {
+    "backend": "opends",
+    "dataset": "imagenetish",
+    "mode": "async",
+    "cold_cache": true,
+    "batches": 4800,
+    "batch_size": 256,
+    "io_threads": 8,
+    "queue_depth": 8,
+    "cpu_mask": null,
+    "assume_aligned_only": false,
+    "idle_spin_us": 200,
+    "busy_spin": false,
+    "read_admission": 0,
+    "n": 1
+   },
+   "result": {
+    "total_time_s": 19.685424,
+    "prep_time_s": 6.888712,
+    "io_time_s": 11.350919,
+    "files_per_s": 62421.820854,
+    "mib_s": 6697.268172,
+    "iops": 62421.820854,
+    "num_ios": 1228800
+   },
+   "raw_log": "opends_imagenetish_async.log"
+  }
+ ],
+ "logs": {
+  "opends/t1_q128_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.001634, 237, 60573.032085, 6494.469993\n2.003573, 479, 61832.915185, 6632.060724\n3.004043, 721, 61923.588591, 6642.955537\n4.005372, 962, 61614.556893, 6616.374488\n5.007695, 1204, 61808.886838, 6629.306173\n6.009529, 1446, 61838.953940, 6636.289284\n7.011626, 1688, 61822.677037, 6626.083162\n8.014827, 1930, 61754.633057, 6627.731437\n9.015667, 2172, 61900.333092, 6639.854337\n10.017378, 2414, 61846.413515, 6638.615041\n11.020563, 2656, 61755.593806, 6625.132692\n12.021033, 2898, 61923.162012, 6651.937309\n13.023922, 3140, 61773.879774, 6627.671358\n14.026084, 3382, 61818.775223, 6630.923169\n15.027553, 3624, 61861.453144, 6629.891017\n16.030132, 3866, 61792.970045, 6638.779230\n17.033938, 4109, 61972.399961, 6646.622694\n18.037308, 4352, 61999.332505, 6642.475356\n19.038217, 4594, 61896.009922, 6644.172412\n19.912421, 4800, 60324.937457, 6471.494503\n\nIO stats:\n\tTotal time: 19.912421\n\tPrep time: 14.167050\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.498527\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 61710.226753\n\tMiB/s: 6620.556009\n\tIOPS: 61710.226753\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q128_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.000005, 379, 97023.509837, 10412.309702\n2.001802, 767, 99151.348388, 10640.317242\n3.003225, 1155, 99187.280426, 10643.670056\n4.004292, 1542, 98966.867002, 10618.204603\n5.004994, 1929, 99002.875104, 10628.722464\n6.006180, 2317, 99210.795640, 10626.807169\n7.007424, 2705, 99204.996717, 10641.223046\n8.008111, 3092, 99004.369521, 10617.245343\n9.009000, 3480, 99240.166498, 10646.978153\n10.009375, 3866, 98779.296972, 10603.898819\n11.009666, 4253, 99043.829063, 10630.698977\n12.010396, 4640, 99000.243436, 10621.410849\n12.445896, 4800, 94053.704803, 10084.854760\n\nIO stats:\n\tTotal time: 12.445896\n\tPrep time: 6.461988\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.846195\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 98731.343035\n\tMiB/s: 10592.511765\n\tIOPS: 98731.343035\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q32_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002642, 237, 60512.136738, 6492.205578\n2.005141, 479, 61798.287636, 6632.280713\n3.008240, 721, 61760.973987, 6626.785651\n4.010758, 963, 61796.732435, 6627.126825\n5.012703, 1205, 61832.063789, 6627.993231\n6.016547, 1447, 61715.192327, 6632.882430\n7.018316, 1689, 61842.932320, 6635.877374\n8.021075, 1931, 61781.768122, 6631.898514\n9.021158, 2172, 61691.181425, 6616.868912\n10.023394, 2414, 61814.024545, 6639.454448\n11.024927, 2656, 61857.464104, 6636.585427\n12.027267, 2898, 61807.621229, 6627.557012\n13.030331, 3140, 61763.104216, 6620.492661\n14.033216, 3382, 61774.132628, 6632.807799\n15.035658, 3624, 61801.467200, 6630.736404\n16.037183, 3865, 61602.281062, 6605.764740\n17.039383, 4107, 61816.371111, 6627.842874\n18.041343, 4349, 61831.126455, 6627.405914\n19.043520, 4591, 61817.776669, 6634.006399\n19.930609, 4800, 60314.413319, 6466.442258\n\nIO stats:\n\tTotal time: 19.930609\n\tPrep time: 13.706479\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 5.008716\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 61653.911842\n\tMiB/s: 6614.466465\n\tIOPS: 61653.911842\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q32_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001056, 311, 79532.003785, 8531.009667\n2.002218, 629, 81314.470145, 8721.345452\n3.002513, 946, 81128.423431, 8707.620863\n4.005277, 1263, 80928.648745, 8681.525608\n5.007402, 1580, 80980.222485, 8685.922834\n6.008260, 1897, 81082.768127, 8696.385208\n7.011239, 2215, 81166.517112, 8708.961568\n8.012023, 2532, 81088.705805, 8707.539224\n9.012388, 2849, 81122.647149, 8710.221401\n10.012729, 3166, 81124.729517, 8704.988814\n11.015282, 3484, 81200.927971, 8704.860164\n12.016149, 3801, 81081.965290, 8703.359409\n13.019188, 4119, 81161.720036, 8705.479297\n14.020343, 4436, 81058.611806, 8698.427699\n15.023198, 4747, 79389.575374, 8507.134518\n15.191040, 4800, 80840.420057, 8696.808430\n\nIO stats:\n\tTotal time: 15.191040\n\tPrep time: 6.266581\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 7.796910\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 80889.788958\n\tMiB/s: 8678.472161\n\tIOPS: 80889.788958\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q512_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002589, 235, 60004.647787, 6440.223702\n2.004426, 477, 61839.123872, 6641.042530\n3.005950, 719, 61858.060679, 6641.128470\n4.009044, 961, 61761.202107, 6627.336334\n5.010411, 1202, 61612.123842, 6611.730025\n6.012666, 1444, 61812.940725, 6632.103821\n7.014586, 1685, 61578.094391, 6609.014935\n8.016675, 1927, 61823.258443, 6629.434525\n9.017185, 2168, 61664.875394, 6619.222015\n10.020011, 2410, 61777.668485, 6627.105005\n11.020877, 2651, 61642.911583, 6607.323280\n12.023874, 2893, 61767.178765, 6629.828572\n13.026688, 3135, 61778.510498, 6626.803365\n14.030392, 3377, 61723.655681, 6621.461187\n15.034362, 3619, 61707.289439, 6623.809326\n16.038286, 3861, 61710.076260, 6616.372198\n17.039279, 4103, 61890.861546, 6637.123740\n18.040955, 4345, 61848.675726, 6637.222904\n19.044785, 4587, 61715.871250, 6616.501262\n19.949468, 4800, 60273.359649, 6460.145099\n\nIO stats:\n\tTotal time: 19.949468\n\tPrep time: 13.641875\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 5.098076\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 61595.627818\n\tMiB/s: 6608.432837\n\tIOPS: 61595.627818\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q512_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.000475, 381, 97489.669497, 10455.830828\n2.002008, 769, 99177.268998, 10645.555111\n3.002387, 1156, 99035.099027, 10616.920059\n4.004751, 1544, 99094.177082, 10642.245946\n5.006300, 1931, 98919.262526, 10614.878524\n6.008770, 2319, 99083.935459, 10624.510264\n7.010514, 2706, 98899.991454, 10599.252124\n8.012393, 3094, 99142.069854, 10632.807376\n9.012837, 3480, 98772.537812, 10610.778279\n10.013634, 3867, 98993.435840, 10624.408971\n11.014885, 4254, 98948.617308, 10610.300873\n12.016689, 4641, 98893.893976, 10613.316283\n12.449786, 4800, 93984.499526, 10088.783507\n\nIO stats:\n\tTotal time: 12.449786\n\tPrep time: 6.637283\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.684250\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 98700.493400\n\tMiB/s: 10589.481899\n\tIOPS: 98700.493400\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q8_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.001424, 171, 43713.766852, 4683.400831\n2.007055, 346, 44549.682418, 4770.987987\n3.012436, 521, 44560.602884, 4787.057432\n4.012500, 695, 44541.398782, 4770.506070\n5.017721, 870, 44567.530413, 4790.176462\n6.023190, 1045, 44556.515840, 4784.704997\n7.024116, 1219, 44503.027976, 4773.313423\n8.029181, 1394, 44574.434373, 4783.138543\n9.033140, 1569, 44623.501690, 4784.791621\n10.038679, 1744, 44553.399606, 4782.193929\n11.044149, 1919, 44556.440949, 4786.494259\n12.045450, 2093, 44486.283407, 4774.513544\n13.046778, 2267, 44485.071160, 4776.172573\n14.047206, 2441, 44525.155707, 4772.425976\n15.052579, 2616, 44560.792231, 4777.873278\n16.057560, 2791, 44578.147754, 4778.461201\n17.058589, 2965, 44498.407421, 4774.329466\n18.063606, 3140, 44576.558840, 4780.452409\n19.068517, 3315, 44581.241675, 4780.770934\n20.069422, 3489, 44503.913367, 4772.346357\n21.069962, 3663, 44520.192649, 4776.399903\n22.071333, 3837, 44483.205204, 4770.799128\n23.073874, 4011, 44431.294290, 4773.416029\n24.079188, 4186, 44563.379551, 4783.309338\n25.084176, 4361, 44577.830379, 4783.705561\n26.088224, 4536, 44619.553839, 4789.597649\n27.093485, 4707, 43547.013690, 4673.358370\n27.632550, 4800, 44165.684017, 4745.152709\n\nIO stats:\n\tTotal time: 27.632550\n\tPrep time: 14.544684\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 11.837525\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 44469.294667\n\tMiB/s: 4771.124237\n\tIOPS: 44469.294667\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t1_q8_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.003769, 155, 39531.028505, 4244.846198\n2.004281, 312, 40171.898424, 4307.845866\n3.010466, 470, 40199.557649, 4307.098929\n4.016439, 628, 40207.998737, 4310.735073\n5.022296, 786, 40212.629688, 4312.387879\n6.023675, 943, 40136.757974, 4306.750648\n7.029545, 1101, 40212.050766, 4313.864618\n8.029909, 1258, 40177.483393, 4309.938373\n9.031415, 1415, 40131.693302, 4300.632568\n10.037110, 1573, 40219.070677, 4313.268446\n11.043213, 1731, 40202.764224, 4311.680797\n12.048535, 1889, 40233.998140, 4320.066299\n13.054669, 2047, 40201.497083, 4317.015747\n14.055087, 2204, 40175.331456, 4309.427860\n15.055527, 2361, 40174.440475, 4310.286950\n16.056327, 2518, 40160.003160, 4313.706190\n17.062255, 2676, 40209.779733, 4313.623413\n18.068416, 2834, 40200.433510, 4315.467982\n19.070301, 2991, 40116.447891, 4303.783758\n20.072608, 3148, 40099.596015, 4300.629831\n21.072630, 3305, 40191.253809, 4302.999700\n22.073116, 3462, 40172.606915, 4312.259591\n23.074095, 3619, 40152.781052, 4310.426540\n24.074619, 3776, 40171.077818, 4317.348576\n25.075420, 3933, 40159.921419, 4302.971115\n26.080802, 4091, 40231.573566, 4314.956563\n27.081909, 4248, 40147.661044, 4316.559465\n28.082551, 4405, 40166.311234, 4310.316048\n29.082722, 4562, 40185.259043, 4306.678935\n30.088292, 4716, 39205.753411, 4211.439489\n30.623138, 4800, 40206.136398, 4305.750774\n\nIO stats:\n\tTotal time: 30.623138\n\tPrep time: 6.318810\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 23.149273\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 40126.521129\n\tMiB/s: 4304.961721\n\tIOPS: 40126.521129\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q128_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002906, 232, 59219.896853, 6353.655795\n2.007116, 439, 52770.503936, 5666.704140\n3.011606, 646, 52755.578670, 5657.770490\n4.013289, 853, 52903.138070, 5682.878728\n5.016821, 1060, 52805.699591, 5656.431601\n6.018512, 1268, 53158.315012, 5694.206610\n7.019411, 1476, 53200.351637, 5720.514174\n8.020831, 1684, 53172.694809, 5699.994346\n9.020882, 1892, 53245.427341, 5706.800436\n10.021527, 2100, 53213.867880, 5700.314442\n11.025699, 2309, 53281.995610, 5719.508491\n12.026261, 2517, 53218.333280, 5708.090957\n13.026376, 2725, 53242.104608, 5715.219216\n14.026710, 2933, 53230.384469, 5717.431173\n15.031429, 3142, 53252.869161, 5710.625880\n16.035821, 3351, 53270.203682, 5725.402193\n17.039798, 3560, 53292.267636, 5719.479885\n18.040121, 3768, 53230.972051, 5707.812811\n19.044482, 3977, 53271.886294, 5716.192800\n20.048506, 4186, 53289.749468, 5708.489545\n21.052288, 4395, 53302.610850, 5715.840802\n22.055837, 4604, 53315.009381, 5727.670233\n23.022011, 4800, 51932.857568, 5566.888984\n\nIO stats:\n\tTotal time: 23.022011\n\tPrep time: 19.425284\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 1.456031\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 53375.006212\n\tMiB/s: 5726.230503\n\tIOPS: 53375.006212\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q128_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.000471, 339, 86743.190972, 9298.509231\n2.002572, 693, 90434.970203, 9705.199263\n3.003603, 1070, 96412.986177, 10353.987797\n4.005387, 1434, 93018.495168, 9982.326656\n5.005402, 1800, 93695.302345, 10049.807005\n6.007251, 2167, 93778.978067, 10069.434619\n7.008898, 2534, 93797.764771, 10067.329696\n8.009231, 2900, 93665.296797, 10049.949797\n9.011800, 3267, 93711.654907, 10051.528161\n10.013722, 3631, 93005.534563, 9967.991870\n11.015594, 3996, 93265.880901, 10002.226148\n12.018244, 4363, 93703.952706, 10056.450477\n13.018356, 4719, 91126.104616, 9771.715257\n13.238850, 4800, 94044.773031, 10078.027511\n\nIO stats:\n\tTotal time: 13.238850\n\tPrep time: 8.528837\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 2.931505\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 92817.730934\n\tMiB/s: 9957.918737\n\tIOPS: 92817.730934\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q32_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002140, 231, 59009.731625, 6331.114372\n2.002723, 464, 59613.991946, 6394.455664\n3.006902, 698, 59655.126092, 6403.828929\n4.010342, 932, 59698.933804, 6398.766780\n5.010871, 1165, 59616.756527, 6389.102334\n6.012465, 1398, 59553.579586, 6388.458693\n7.012641, 1630, 59381.773627, 6374.895318\n8.013845, 1862, 59320.843284, 6367.404144\n9.016611, 2095, 59483.869905, 6384.918629\n10.018744, 2328, 59521.303370, 6380.809455\n11.019975, 2561, 59574.956040, 6390.551847\n12.021232, 2794, 59573.332453, 6390.529840\n13.022515, 3027, 59571.862275, 6407.640588\n14.024082, 3260, 59554.973286, 6393.425381\n15.027418, 3494, 59705.086891, 6405.748977\n16.029167, 3727, 59544.115050, 6386.696177\n17.033151, 3961, 59666.576073, 6396.843186\n18.033198, 4194, 59645.434769, 6392.090323\n19.033534, 4427, 59628.268469, 6392.993388\n20.033689, 4660, 59638.930887, 6403.973433\n20.657775, 4800, 57428.359780, 6156.646582\n\nIO stats:\n\tTotal time: 20.657775\n\tPrep time: 14.249300\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.667526\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 59483.655763\n\tMiB/s: 6381.670946\n\tIOPS: 59483.655763\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q32_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.002157, 359, 91706.161198, 9844.262854\n2.002178, 731, 95231.679069, 10211.409923\n3.004007, 1103, 95058.540218, 10203.874437\n4.004244, 1474, 94953.862077, 10188.939939\n5.005087, 1845, 94896.420336, 10182.306871\n6.005493, 2216, 94937.778430, 10173.316373\n7.005511, 2586, 94718.615403, 10175.230165\n8.007272, 2957, 94809.347542, 10171.672358\n9.009462, 3328, 94768.833908, 10168.114147\n10.011358, 3700, 95052.211309, 10202.998179\n11.013127, 4072, 95064.215652, 10192.837219\n12.013623, 4443, 94929.189278, 10185.164097\n13.002498, 4800, 92420.446129, 9908.963288\n\nIO stats:\n\tTotal time: 13.002498\n\tPrep time: 8.116839\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 2.982559\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 94504.914714\n\tMiB/s: 10139.305007\n\tIOPS: 94504.914714\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q512_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.000402, 237, 60647.650878, 6503.439748\n2.004909, 453, 55048.454532, 5904.452381\n3.005956, 660, 52936.869691, 5686.790956\n4.008009, 889, 58504.132171, 6273.879960\n5.010308, 1126, 60533.253666, 6499.473371\n6.014521, 1361, 59907.881694, 6431.236331\n7.017401, 1595, 59732.253822, 6404.475073\n8.020643, 1829, 59710.626241, 6406.823184\n9.021209, 2062, 59614.561954, 6396.630366\n10.021490, 2295, 59631.489293, 6394.353561\n11.024609, 2529, 59717.987963, 6405.010835\n12.027651, 2763, 59722.641985, 6407.253728\n13.031158, 2997, 59694.953645, 6408.549049\n14.033493, 3231, 59764.700496, 6406.762924\n15.036381, 3465, 59731.786033, 6400.328816\n16.037484, 3698, 59582.548868, 6395.460946\n17.037899, 3931, 59623.500108, 6394.781500\n18.040110, 4165, 59772.100309, 6418.059859\n19.043716, 4399, 59689.050299, 6406.939804\n20.045979, 4633, 59769.018605, 6414.322590\n20.783304, 4800, 57982.929002, 6217.713993\n\nIO stats:\n\tTotal time: 20.783304\n\tPrep time: 15.039625\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.069609\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 59124.380591\n\tMiB/s: 6343.288699\n\tIOPS: 59124.380591\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q512_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001442, 338, 86403.407927, 9258.186004\n2.002929, 704, 93557.957573, 10053.600734\n3.003293, 1070, 93662.488311, 10051.883009\n4.005847, 1437, 93713.318270, 10047.015397\n5.006540, 1807, 94655.014694, 10158.383194\n6.007608, 2197, 99734.209431, 10708.535720\n7.009378, 2569, 95064.164123, 10197.838479\n8.011501, 2936, 93753.378686, 10051.728338\n9.012664, 3303, 93843.172700, 10065.188035\n10.013535, 3678, 95916.837608, 10295.555907\n11.015067, 4069, 99943.298134, 10721.284150\n12.016567, 4452, 97901.540470, 10495.797436\n12.947849, 4800, 95662.132995, 10268.606295\n\nIO stats:\n\tTotal time: 12.947849\n\tPrep time: 7.903643\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 3.555505\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 94903.793947\n\tMiB/s: 10182.045918\n\tIOPS: 94903.793947\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q8_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.003583, 237, 60455.406295, 6480.598840\n2.004427, 475, 60877.462149, 6534.890933\n3.006032, 708, 59552.792890, 6394.443700\n4.007996, 941, 59531.430732, 6371.746057\n5.008325, 1174, 59628.655749, 6398.305661\n6.011216, 1407, 59476.284829, 6382.409643\n7.013035, 1640, 59539.935731, 6392.227773\n8.015094, 1873, 59525.634522, 6385.229012\n9.016765, 2106, 59548.756875, 6397.332436\n10.018701, 2339, 59532.945142, 6384.944476\n11.020817, 2572, 59522.271879, 6388.477382\n12.023024, 2805, 59516.973799, 6390.855381\n13.025243, 3038, 59516.190505, 6387.592765\n14.026162, 3271, 59593.422556, 6388.463219\n15.027800, 3504, 59550.679302, 6397.205036\n16.031887, 3738, 59660.452134, 6392.843840\n17.032796, 3971, 59594.062784, 6386.580981\n18.034402, 4204, 59552.619155, 6389.769904\n19.036236, 4437, 59539.016272, 6394.254076\n20.039010, 4670, 59483.173850, 6378.419335\n20.621345, 4800, 57149.875273, 6123.225358\n\nIO stats:\n\tTotal time: 20.621345\n\tPrep time: 14.434600\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.439578\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 59588.742561\n\tMiB/s: 6392.958763\n\tIOPS: 59588.742561\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t2_q8_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.003255, 242, 61750.986029, 6632.852355\n2.006188, 489, 63047.995183, 6767.108186\n3.006775, 735, 62939.278644, 6755.436531\n4.010656, 982, 62987.675907, 6750.604016\n5.013147, 1229, 63075.211676, 6767.121593\n6.016799, 1477, 63257.207218, 6786.635567\n7.017120, 1722, 62700.000142, 6720.742468\n8.018200, 1968, 62908.312669, 6746.408073\n9.020639, 2214, 62822.948283, 6737.161859\n10.023345, 2459, 62550.904576, 6715.276601\n11.023562, 2703, 62450.555332, 6707.030198\n12.025052, 2950, 63138.130584, 6764.692234\n13.028927, 3196, 62733.092697, 6725.855414\n14.029566, 3442, 62935.979891, 6745.232286\n15.030284, 3687, 62675.208348, 6728.832266\n16.031971, 3933, 62870.053084, 6746.484522\n17.036111, 4180, 62971.459930, 6756.038568\n18.037221, 4427, 63162.082354, 6777.286416\n19.040542, 4674, 63022.831759, 6770.462915\n19.576614, 4800, 60171.290854, 6455.950130\n\nIO stats:\n\tTotal time: 19.576614\n\tPrep time: 7.519079\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 10.173347\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 62768.769798\n\tMiB/s: 6734.313712\n\tIOPS: 62768.769798\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q128_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002864, 222, 56669.727369, 6082.827550\n2.005476, 434, 54131.255488, 5808.427038\n3.006943, 648, 54704.217673, 5867.723580\n4.007536, 856, 53216.624649, 5706.750660\n5.009602, 1072, 55182.214990, 5913.461305\n6.010762, 1287, 54976.462273, 5906.180421\n7.012504, 1504, 55455.617637, 5947.088711\n8.013804, 1721, 55480.047704, 5957.076490\n9.014196, 1938, 55530.446635, 5953.308447\n10.015298, 2155, 55491.002847, 5951.323873\n11.016805, 2372, 55468.616082, 5958.033743\n12.018780, 2589, 55442.720181, 5943.599868\n13.020259, 2806, 55470.175611, 5948.861030\n14.024066, 3023, 55341.553339, 5937.622247\n15.028010, 3240, 55334.063526, 5933.343092\n16.028344, 3456, 55277.756240, 5931.697588\n17.032897, 3666, 53516.568969, 5748.118160\n18.037307, 3884, 55563.254643, 5961.815531\n19.037712, 4102, 55785.664145, 5986.097873\n20.040573, 4320, 55649.006947, 5971.108101\n21.042556, 4538, 55697.885058, 5975.613434\n22.045139, 4751, 54387.739567, 5835.120764\n22.270430, 4800, 55680.000080, 5965.953247\n\nIO stats:\n\tTotal time: 22.270430\n\tPrep time: 18.964254\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 1.404742\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 55176.303943\n\tMiB/s: 5919.764670\n\tIOPS: 55176.303943\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q128_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.003289, 258, 65831.477506, 7054.907928\n2.007379, 518, 66289.484942, 7115.552111\n3.010923, 778, 66325.195212, 7120.018285\n4.011567, 1050, 69587.406372, 7463.177340\n5.012822, 1323, 69800.723758, 7488.840333\n6.015344, 1596, 69712.466310, 7474.391643\n7.016797, 1863, 68253.067588, 7328.476051\n8.020282, 2119, 65308.696218, 6999.513043\n9.023204, 2375, 65345.269118, 7002.718549\n10.026964, 2631, 65290.697431, 7007.372914\n11.027519, 2886, 65244.015837, 6998.789358\n12.027838, 3146, 66538.901379, 7141.325910\n13.029323, 3419, 69784.808436, 7496.693366\n14.029559, 3692, 69871.793098, 7494.541899\n15.029683, 3965, 69879.646936, 7487.213414\n16.029714, 4237, 69630.077722, 7476.448871\n17.031768, 4510, 69745.037946, 7487.291364\n18.035186, 4774, 67354.032319, 7232.079397\n18.136963, 4800, 65401.728199, 7033.974294\n\nIO stats:\n\tTotal time: 18.136963\n\tPrep time: 7.059259\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 9.627459\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 67751.146047\n\tMiB/s: 7268.993815\n\tIOPS: 67751.146047\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q32_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.001733, 231, 59033.668383, 6338.794763\n2.003561, 444, 54429.205875, 5836.687114\n3.005686, 657, 54412.600831, 5839.167951\n4.009258, 878, 56374.895976, 6049.979661\n5.011732, 1116, 60778.234893, 6524.574982\n6.012813, 1353, 60606.729098, 6503.064344\n7.014244, 1570, 55472.919082, 5951.186048\n8.014934, 1785, 55002.294332, 5911.636855\n9.017633, 2021, 60253.632428, 6463.405589\n10.021457, 2261, 61206.222832, 6565.749756\n11.024251, 2495, 59737.328314, 6412.056165\n12.024308, 2710, 55037.082704, 5896.295371\n13.027697, 2943, 59446.729366, 6390.452027\n14.031316, 3182, 60963.697741, 6536.693534\n15.034964, 3405, 56880.707816, 6093.275526\n16.037559, 3621, 55153.122967, 5915.335196\n17.040148, 3837, 55153.487800, 5914.236153\n18.042011, 4053, 55193.417900, 5921.145879\n19.044794, 4270, 55398.009212, 5945.157251\n20.045584, 4488, 55764.227479, 5975.998551\n21.047593, 4700, 54163.373675, 5811.029394\n21.506182, 4800, 55823.936764, 5985.687462\n\nIO stats:\n\tTotal time: 21.506182\n\tPrep time: 17.130755\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 2.624450\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 57137.060720\n\tMiB/s: 6130.082725\n\tIOPS: 57137.060720\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q32_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001000, 255, 65214.812382, 6996.092762\n2.001025, 525, 69118.992107, 7421.736015\n3.001956, 797, 69567.553523, 7470.605207\n4.003226, 1074, 70822.288557, 7596.306378\n5.006030, 1350, 70458.795976, 7566.088744\n6.008382, 1621, 69213.593556, 7428.436710\n7.008407, 1879, 66046.663546, 7082.425047\n8.012195, 2133, 64778.979276, 6947.840042\n9.015528, 2387, 64808.191057, 6953.437588\n10.018742, 2641, 64815.862137, 6964.454953\n11.019942, 2894, 64690.588202, 6936.899176\n12.020180, 3146, 64496.889024, 6912.535247\n13.022105, 3398, 64388.301702, 6905.856487\n14.025565, 3647, 63524.370207, 6809.821865\n15.027531, 3889, 61830.717996, 6631.767067\n16.028872, 4131, 61869.256984, 6636.392654\n17.030104, 4360, 58552.087205, 6275.256203\n18.032395, 4604, 62321.486341, 6690.494944\n18.831136, 4800, 62819.179628, 6743.300818\n\nIO stats:\n\tTotal time: 18.831136\n\tPrep time: 6.858766\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 10.472682\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 65253.631254\n\tMiB/s: 7001.085390\n\tIOPS: 65253.631254\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q512_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.000691, 235, 60118.448713, 6448.828004\n2.005065, 474, 60918.333139, 6538.870975\n3.005497, 709, 60134.378425, 6450.948697\n4.008067, 944, 60006.099357, 6430.273094\n5.011666, 1179, 59944.479037, 6429.887233\n6.013966, 1414, 60022.300919, 6438.390615\n7.015084, 1649, 60093.155259, 6443.178133\n8.016124, 1884, 60097.696478, 6450.924118\n9.017778, 2119, 60060.918584, 6432.852682\n10.021649, 2354, 59928.224177, 6424.991798\n11.022530, 2589, 60107.322844, 6454.912348\n12.026193, 2824, 59940.754702, 6436.394125\n13.027865, 3061, 60570.995200, 6496.960466\n14.029083, 3296, 60087.060438, 6453.100188\n15.032842, 3531, 59934.911264, 6431.399274\n16.035115, 3766, 60023.831017, 6440.107373\n17.035474, 4001, 60138.606052, 6448.284187\n18.038452, 4236, 59981.676515, 6434.886391\n19.040610, 4471, 60030.668427, 6447.106774\n20.042450, 4700, 58516.614289, 6283.315965\n20.469480, 4800, 59949.468593, 6430.843671\n\nIO stats:\n\tTotal time: 20.469480\n\tPrep time: 14.113914\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.754950\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 60030.834926\n\tMiB/s: 6440.546508\n\tIOPS: 60030.834926\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q512_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.003629, 254, 64788.867013, 6953.512228\n2.004204, 515, 66778.409031, 7156.664723\n3.007949, 749, 59680.880997, 6396.920345\n4.011291, 1000, 64042.228770, 6864.378394\n5.012558, 1272, 69544.283656, 7460.819634\n6.013561, 1544, 69562.481551, 7469.902990\n7.013806, 1799, 65264.300542, 6997.402698\n8.015985, 2067, 68459.088817, 7340.193877\n9.018037, 2340, 69745.058409, 7492.941653\n10.020704, 2613, 69702.316514, 7479.548003\n11.023327, 2886, 69705.442353, 7472.816486\n12.025206, 3159, 69757.223413, 7486.441926\n13.025586, 3431, 69605.889926, 7465.165540\n14.028019, 3693, 66909.450315, 7184.818166\n15.028488, 3947, 64993.771202, 6978.605792\n16.032072, 4201, 64792.086252, 6950.608623\n17.033478, 4454, 64677.252124, 6938.522455\n18.035682, 4701, 63093.155876, 6771.310338\n18.425260, 4800, 65055.572331, 6983.079776\n\nIO stats:\n\tTotal time: 18.425260\n\tPrep time: 6.785379\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 10.267825\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 66691.053025\n\tMiB/s: 7155.043150\n\tIOPS: 66691.053025\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q8_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002649, 235, 60001.081855, 6430.489766\n2.007040, 459, 57093.894429, 6119.805344\n3.007956, 672, 54478.394752, 5846.714366\n4.010017, 901, 58503.657275, 6280.508653\n5.011146, 1135, 59836.811877, 6426.853881\n6.012625, 1369, 59815.815398, 6409.187852\n7.013688, 1603, 59840.658125, 6428.991729\n8.013955, 1837, 59888.226699, 6428.177070\n9.016047, 2071, 59779.358841, 6415.176475\n10.019402, 2306, 59959.172986, 6429.865202\n11.020744, 2540, 59823.997070, 6422.536598\n12.024863, 2775, 59913.467286, 6427.277078\n13.028616, 3010, 59935.338378, 6421.048043\n14.031392, 3245, 59993.732769, 6436.739768\n15.031928, 3479, 59872.155078, 6431.085769\n16.034127, 3713, 59772.780397, 6413.604252\n17.037941, 3948, 59931.694167, 6427.301751\n18.039193, 4182, 59829.373805, 6419.459208\n19.041712, 4416, 59753.702826, 6409.049381\n20.041854, 4650, 59895.729059, 6422.320179\n20.707887, 4800, 57655.172079, 6184.421000\n\nIO stats:\n\tTotal time: 20.707887\n\tPrep time: 14.766481\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.212334\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 59339.710296\n\tMiB/s: 6366.236137\n\tIOPS: 59339.710296\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t4_q8_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001543, 327, 83583.012856, 8967.744763\n2.001976, 677, 89562.299287, 9608.898551\n3.004735, 1018, 87056.226607, 9338.555781\n4.006470, 1360, 87400.882127, 9360.372370\n5.009494, 1702, 87288.357301, 9364.158230\n6.009983, 2043, 87253.678737, 9359.431033\n7.011430, 2374, 84614.036820, 9077.881883\n8.012699, 2704, 84373.282731, 9049.197921\n9.014260, 3036, 84859.910373, 9102.167858\n10.015653, 3365, 84107.232919, 9042.693966\n11.015787, 3694, 84213.128422, 9036.692774\n12.016256, 4024, 84440.619344, 9059.113959\n13.018190, 4355, 84572.701277, 9077.418017\n14.020518, 4685, 84284.158846, 9044.505833\n14.391902, 4800, 79271.909910, 8519.219226\n\nIO stats:\n\tTotal time: 14.391902\n\tPrep time: 7.002447\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 5.669567\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 85381.345570\n\tMiB/s: 9160.741610\n\tIOPS: 85381.345570\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q128_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.003199, 225, 57416.325176, 6160.775566\n2.003323, 435, 53754.085760, 5762.112611\n3.006997, 649, 54583.631295, 5856.934114\n4.007032, 857, 53246.350268, 5714.464062\n5.007050, 1072, 55039.206500, 5908.771747\n6.008687, 1287, 54950.296882, 5895.746148\n7.012860, 1504, 55321.364622, 5929.689217\n8.017205, 1723, 55821.803429, 5985.588165\n9.019511, 1942, 55935.179715, 6001.251703\n10.021077, 2160, 55720.985218, 5977.468712\n11.023249, 2378, 55687.258885, 5972.347144\n12.025838, 2597, 55919.478289, 5999.178950\n13.030108, 2817, 56080.728376, 6024.695197\n14.030154, 3036, 56061.650568, 6019.231144\n15.030322, 3255, 56054.780054, 6010.059311\n16.033144, 3475, 56161.743228, 6023.963700\n17.036029, 3695, 56158.208034, 6029.042420\n18.040320, 3915, 56079.537560, 6015.401979\n19.044252, 4135, 56099.689954, 6020.000842\n20.044275, 4354, 56062.914342, 6009.678544\n21.048430, 4574, 56087.198082, 6019.481650\n22.049479, 4778, 52169.420092, 5596.914012\n22.149084, 4800, 56546.040535, 6068.327109\n\nIO stats:\n\tTotal time: 22.149084\n\tPrep time: 18.888952\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 1.426894\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 55478.592586\n\tMiB/s: 5952.071095\n\tIOPS: 55478.592586\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q128_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.003299, 224, 57155.462704, 6136.449255\n2.005991, 501, 70722.446093, 7591.799533\n3.009206, 768, 68133.252266, 7307.715191\n4.011218, 1026, 65915.610803, 7067.252935\n5.012703, 1287, 66717.463044, 7157.486030\n6.016519, 1541, 64777.056129, 6955.316889\n7.020490, 1787, 62727.147231, 6727.138581\n8.022741, 2033, 62834.751187, 6745.054313\n9.022922, 2288, 65268.434433, 7007.988653\n10.026063, 2567, 71200.516389, 7631.079854\n11.028569, 2852, 72777.877728, 7812.298337\n12.029790, 3136, 72615.589213, 7792.359830\n13.030420, 3420, 72658.439598, 7784.254633\n14.033041, 3696, 70471.524084, 7568.040423\n15.035520, 3964, 68438.615180, 7347.570216\n16.038328, 4232, 68416.073893, 7335.788749\n17.041324, 4500, 68403.289885, 7338.974196\n18.044792, 4752, 64289.290839, 6889.941141\n18.240825, 4800, 62684.209471, 6722.094049\n\nIO stats:\n\tTotal time: 18.240825\n\tPrep time: 6.826684\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 10.048998\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 67365.373770\n\tMiB/s: 7227.465691\n\tIOPS: 67365.373770\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q32_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.003400, 233, 59445.905263, 6375.884341\n2.006190, 469, 60248.569046, 6461.324721\n3.009000, 703, 59736.398066, 6413.347918\n4.010818, 936, 59540.067492, 6396.751810\n5.014223, 1170, 59700.962281, 6402.624651\n6.017416, 1404, 59713.629367, 6408.234227\n7.017832, 1637, 59623.438601, 6400.689947\n8.021152, 1871, 59706.078470, 6412.514928\n9.021627, 2104, 59619.952628, 6396.767586\n10.023928, 2337, 59511.312454, 6380.457459\n11.023982, 2570, 59645.050194, 6395.567002\n12.024461, 2803, 59619.652405, 6396.288809\n13.027361, 3037, 59731.035645, 6408.995056\n14.030199, 3271, 59734.728386, 6405.606592\n15.034255, 3505, 59662.270792, 6400.901877\n16.035076, 3738, 59599.328387, 6393.582899\n17.038215, 3972, 59716.793168, 6404.727414\n18.038506, 4205, 59630.871748, 6393.621029\n19.039512, 4438, 59588.324438, 6400.923202\n20.039587, 4670, 59387.805617, 6364.875175\n20.621984, 4800, 57143.607251, 6127.019971\n\nIO stats:\n\tTotal time: 20.621984\n\tPrep time: 14.163053\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.733603\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 59586.895540\n\tMiB/s: 6392.934874\n\tIOPS: 59586.895540\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q32_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001665, 214, 54692.973008, 5862.550904\n2.003257, 490, 70544.488141, 7572.338276\n3.005120, 755, 67714.208061, 7265.215403\n4.005615, 1014, 66271.500125, 7108.677443\n5.007450, 1280, 67971.867804, 7292.060469\n6.010710, 1549, 68640.549203, 7358.585078\n7.012970, 1820, 69219.845013, 7432.285058\n8.015409, 2091, 69207.437880, 7423.992778\n9.016001, 2349, 66009.162981, 7086.852854\n10.017696, 2604, 65169.735740, 7000.207721\n11.020389, 2859, 65104.905110, 6984.831505\n12.023634, 3114, 65069.112633, 6978.045949\n13.026257, 3369, 65109.435351, 6977.662296\n14.027719, 3624, 65184.906238, 6986.377880\n15.030551, 3879, 65095.874431, 6981.809367\n16.032387, 4134, 65160.652986, 6996.465192\n17.034590, 4386, 64370.421699, 6912.486892\n18.038225, 4628, 61727.988328, 6622.875168\n18.775682, 4800, 59708.270127, 6401.630443\n\nIO stats:\n\tTotal time: 18.775682\n\tPrep time: 6.958654\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 10.434684\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 65446.358988\n\tMiB/s: 7021.461963\n\tIOPS: 65446.358988\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q512_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.004535, 230, 58614.182689, 6284.658528\n2.009085, 446, 55046.117106, 5909.949018\n3.013235, 666, 56087.684586, 6016.313316\n4.014873, 880, 54694.585347, 5870.986590\n5.017868, 1101, 56407.269611, 6053.399862\n6.021271, 1322, 56384.416691, 6046.166748\n7.023806, 1545, 56943.900158, 6118.522096\n8.026667, 1768, 56925.427696, 6106.189373\n9.027938, 1991, 57015.754311, 6115.225409\n10.030476, 2214, 56943.667960, 6104.922667\n11.034090, 2437, 56882.617403, 6103.280640\n12.035993, 2660, 56979.810098, 6118.868670\n13.038968, 2883, 56918.802712, 6105.247002\n14.041459, 3106, 56946.341250, 6108.149709\n15.044164, 3329, 56934.199377, 6107.425869\n16.047267, 3552, 56911.647820, 6100.136076\n17.049525, 3775, 56959.633207, 6108.089515\n18.050554, 3998, 57029.500450, 6117.868474\n19.051968, 4221, 57007.607017, 6113.422217\n20.053421, 4444, 57005.339977, 6118.872507\n21.054689, 4667, 57015.917000, 6119.573321\n21.676860, 4800, 54724.782946, 5873.618779\n\nIO stats:\n\tTotal time: 21.676860\n\tPrep time: 18.335495\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 1.467391\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 56687.178228\n\tMiB/s: 6081.782875\n\tIOPS: 56687.178228\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q512_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001813, 191, 48807.526450, 5236.195832\n2.005789, 445, 64767.116517, 6947.873563\n3.006345, 694, 63708.859531, 6832.732673\n4.010302, 942, 63237.957747, 6778.884834\n5.013901, 1183, 61474.950157, 6589.503895\n6.016257, 1431, 63338.964430, 6799.071717\n7.019682, 1686, 65057.357718, 6983.087995\n8.020218, 1925, 61151.395055, 6561.062781\n9.022649, 2160, 60014.448937, 6426.716232\n10.024504, 2405, 62604.133334, 6728.141908\n11.026274, 2662, 65676.006321, 7043.261715\n12.026529, 2903, 61680.481808, 6623.752475\n13.029469, 3145, 61770.591879, 6633.757213\n14.033318, 3381, 60184.516387, 6462.133903\n15.034075, 3620, 61137.924015, 6562.637142\n16.037488, 3857, 60465.839061, 6487.367850\n17.039836, 4108, 64105.793203, 6874.793959\n18.042694, 4375, 68157.470129, 7302.630531\n19.044959, 4638, 67176.178344, 7214.357287\n19.743045, 4800, 59408.417221, 6366.006128\n\nIO stats:\n\tTotal time: 19.743045\n\tPrep time: 6.874996\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 11.445716\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 62239.640638\n\tMiB/s: 6677.463964\n\tIOPS: 62239.640638\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q8_noadmit/opends_imagenetish_stream.log": "Time, Batches, IOPS, MiB/s\n1.002068, 234, 59780.401092, 6409.782617\n2.002708, 469, 60122.227008, 6452.152849\n3.007215, 690, 56322.395628, 6047.567307\n4.010981, 920, 58659.436764, 6288.925017\n5.013317, 1154, 59764.745394, 6411.191999\n6.015191, 1389, 60047.743326, 6439.398832\n7.018669, 1624, 59951.808293, 6435.809372\n8.022619, 1858, 59668.549990, 6398.350477\n9.025349, 2092, 59741.176678, 6404.918529\n10.027543, 2326, 59773.095427, 6415.467544\n11.028962, 2560, 59819.334167, 6416.577907\n12.029453, 2794, 59874.842149, 6425.085467\n13.030216, 3028, 59858.524521, 6417.297040\n14.031670, 3262, 59817.242686, 6414.650466\n15.032011, 3496, 59883.853455, 6424.276688\n16.034309, 3730, 59766.923485, 6417.751962\n17.036894, 3964, 59749.788485, 6411.313528\n18.041158, 4198, 59649.911004, 6401.752613\n19.043463, 4432, 59766.658490, 6413.467174\n20.046930, 4666, 59697.385320, 6411.351111\n20.642864, 4800, 57563.813432, 6172.658745\n\nIO stats:\n\tTotal time: 20.642864\n\tPrep time: 14.457836\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 4.505712\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 59526.622700\n\tMiB/s: 6386.412334\n\tIOPS: 59526.622700\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n",
+  "opends/t8_q8_noadmit/opends_imagenetish_async.log": "Time, Batches, IOPS, MiB/s\n1.001023, 182, 46544.402344, 4994.915492\n2.004395, 434, 64296.018102, 6901.464687\n3.005262, 685, 64200.753711, 6888.855666\n4.006841, 950, 67733.201742, 7270.248069\n5.006982, 1212, 67062.896547, 7200.307262\n6.009752, 1467, 65099.979028, 6996.421351\n7.011991, 1722, 65134.417217, 6987.055992\n8.012775, 1977, 65229.036358, 6992.386925\n9.014047, 2229, 64430.254501, 6911.434284\n10.014165, 2473, 62456.787678, 6686.824505\n11.015947, 2711, 60819.771217, 6530.433781\n12.019112, 2952, 61501.525228, 6599.637061\n13.019603, 3194, 61921.738908, 6640.625827\n14.022443, 3440, 62797.818224, 6740.332581\n15.025732, 3678, 60728.593715, 6519.044002\n16.027012, 3915, 60594.633318, 6501.835234\n17.029067, 4153, 60803.224730, 6519.707230\n18.031675, 4398, 62557.063622, 6706.523373\n19.033317, 4645, 63128.518155, 6767.990701\n19.685424, 4800, 60849.276947, 6531.766959\n\nIO stats:\n\tTotal time: 19.685424\n\tPrep time: 6.888712\n\t  Prep meta: 0.000000\n\t  Prep cmds: 0.000000\n\tIO time: 11.350919\n\t  IO memcpy: 0.000000\n\t  IO sync: 0.000000\n\t    IO kernel: 0.000000\n\tFile/s: 62421.820854\n\tMiB/s: 6697.268172\n\tIOPS: 62421.820854\n\tNumber of IOs: 1228800\nDataset stats:\n\tNumber of files in the dataset: 1199379\n\tMaximum size of files in the dataset (KiB): 146\n\tAverage size of files in the dataset (KiB): 109.862692\n"
+ },
+ "report": "## read_admission=0\n\n### imagenetish / async (MiB/s)\n\n| io_threads \\ queue_depth | 8 | 32 | 128 | 512 |\n|---|---|---|---|---|\n| 1 | 4305 | 8678 | 10593 | 10589 |\n| 2 | 6734 | 10139 | 9958 | 10182 |\n| 4 | 9161 | 7001 | 7269 | 7155 |\n| 8 | 6697 | 7021 | 7227 | 6677 |\n\n### imagenetish / stream (MiB/s)\n\n| io_threads \\ queue_depth | 8 | 32 | 128 | 512 |\n|---|---|---|---|---|\n| 1 | 4771 | 6614 | 6621 | 6608 |\n| 2 | 6393 | 6382 | 5726 | 6343 |\n| 4 | 6366 | 6130 | 5920 | 6441 |\n| 8 | 6386 | 6393 | 5952 | 6082 |\n\n"
+}
