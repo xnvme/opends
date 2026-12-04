@@ -3,6 +3,7 @@
 
 #include "test_aisio_homi.h"
 #include "test_cuda_common.h"
+#include "test_host_common.h"
 #include "test_sync_read.h"
 
 #include <cuda.h>
@@ -59,6 +60,22 @@ main(int argc, char **argv)
 	        .mode_label = "register-packed",
 	};
 	failed += run_sync_read_tests(&env_packed);
+
+	int host = host_mem_available();
+	if (host < 0) {
+		failed++;
+	} else if (host) {
+		struct test_env env_host = {
+		        .fh = a.fh,
+		        .buf_to_host = host_buf_to_host,
+		        .buf_zero = host_buf_zero,
+		        .buf_acquire = host_alloc_acquire,
+		        .buf_release = host_alloc_release,
+		        .mode_label = "host",
+		};
+		failed += run_sync_read_tests(&env_host);
+		failed += host_registered_read(a.fh);
+	}
 
 	/* The chunk mapping behind a registration covers more than the
 	 * buffer, so the backend has to refuse I/O past it itself. */

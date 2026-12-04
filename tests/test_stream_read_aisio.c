@@ -4,6 +4,7 @@
 #include "test_aisio_homi.h"
 #include "test_stream_read.h"
 #include "test_cuda_common.h"
+#include "test_host_common.h"
 
 #include <cuda.h>
 
@@ -102,6 +103,13 @@ main(int argc, char **argv)
 	for (int i = 0; i < extra_count; i++)
 		env_register.extra_streams[i] = extras[i];
 	failed += run_stream_read_tests(&env_register);
+
+	int host = failed ? 0 : host_mem_available();
+	if (host < 0) {
+		failed++;
+	} else if (host) {
+		failed += host_stream_refused(a.fh, main_stream);
+	}
 
 	if (failed) {
 		/* A timed-out test leaves streams stuck on

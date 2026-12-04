@@ -39,6 +39,37 @@ cuda_ctx_set(opends_accel_ctx_t ctx)
 }
 
 static int
+cuda_ctx_device(opends_accel_ctx_t ctx, int *ordinal)
+{
+	CUcontext prev;
+	CUdevice dev;
+	CUresult rc;
+
+	rc = cuCtxPushCurrent((CUcontext)ctx);
+	if (rc != CUDA_SUCCESS) {
+		return (int)rc;
+	}
+	rc = cuCtxGetDevice(&dev);
+	cuCtxPopCurrent(&prev);
+	if (rc != CUDA_SUCCESS) {
+		return (int)rc;
+	}
+	*ordinal = (int)dev;
+	return 0;
+}
+
+static bool
+cuda_ptr_is_dev(const void *ptr)
+{
+	unsigned int type = 0;
+	CUresult rc;
+
+	rc = cuPointerGetAttribute(&type, CU_POINTER_ATTRIBUTE_MEMORY_TYPE,
+	                           (CUdeviceptr)ptr);
+	return rc == CUDA_SUCCESS && type == CU_MEMORYTYPE_DEVICE;
+}
+
+static int
 cuda_alloc_granularity(size_t *out)
 {
 	CUdevice dev;
@@ -159,6 +190,8 @@ static const struct opends_accel_ops cuda_ops = {
         .load = cuda_kernels_load,
         .ctx_get = cuda_ctx_get,
         .ctx_set = cuda_ctx_set,
+        .ctx_device = cuda_ctx_device,
+        .ptr_is_dev = cuda_ptr_is_dev,
         .alloc_granularity = cuda_alloc_granularity,
         .host_alloc_mapped = cuda_host_alloc_mapped,
         .host_free = cuda_host_free,

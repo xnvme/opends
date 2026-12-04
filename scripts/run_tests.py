@@ -18,11 +18,12 @@ BACKENDS = ["ref", "cufile", "aisio"]
 TESTS_BY_BACKEND = {
     "ref":   ["smoke", "sync_read", "mt_read", "async_read", "batch_read"],
     "cufile": ["sync_read"],
-    "aisio": ["sync_read", "sync_read_raw_mode", "mt_read", "register_large",
-              "coherency", "sparse_read", "lease", "async_read",
-              "async_read_busy_spin", "batch_read",
+    "aisio": ["sync_read", "sync_read_raw_mode", "sync_read_host", "mt_read",
+              "register_large", "coherency", "sparse_read", "lease",
+              "async_read", "async_read_busy_spin", "batch_read",
               "stream_read", "stream_read_busy_spin", "sync_write",
-              "stream_write", "p2p_write", "python", "raw_block"],
+              "sync_write_host", "stream_write", "p2p_write", "mount_check",
+              "python", "raw_block"],
 }
 ALL_TESTS = sorted({t for ts in TESTS_BY_BACKEND.values() for t in ts})
 

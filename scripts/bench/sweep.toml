@@ -3,7 +3,7 @@
 # The configs run.py measures by default. See README.md.
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
@@ -11,7 +11,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 2
 assume_aligned_only = 0
 idle_spin = 200
@@ -19,7 +19,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 4
 assume_aligned_only = 0
 idle_spin = 200
@@ -27,7 +27,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 8
 assume_aligned_only = 0
 idle_spin = 200
@@ -35,7 +35,7 @@ datasets = ["filesize8gib", "tiktokish", "imagenetish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 16
 assume_aligned_only = 0
 idle_spin = 200
@@ -43,7 +43,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 32
 assume_aligned_only = 0
 idle_spin = 200
@@ -51,7 +51,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 64
 assume_aligned_only = 0
 idle_spin = 200
@@ -59,7 +59,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 128
 assume_aligned_only = 0
 idle_spin = 200
@@ -67,7 +67,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 256
 assume_aligned_only = 0
 idle_spin = 200
@@ -75,7 +75,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 512
 assume_aligned_only = 0
 idle_spin = 200
@@ -83,7 +83,7 @@ datasets = ["filesize8gib", "tiktokish", "imagenetish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
@@ -91,7 +91,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 4
 assume_aligned_only = 0
 idle_spin = 200
@@ -99,7 +99,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 8
 assume_aligned_only = 0
 idle_spin = 200
@@ -107,7 +107,7 @@ datasets = ["filesize8gib", "tiktokish", "imagenetish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 16
 assume_aligned_only = 0
 idle_spin = 200
@@ -115,7 +115,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 32
 assume_aligned_only = 0
 idle_spin = 200
@@ -123,7 +123,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 64
 assume_aligned_only = 0
 idle_spin = 200
@@ -131,7 +131,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 128
 assume_aligned_only = 0
 idle_spin = 200
@@ -139,7 +139,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 256
 assume_aligned_only = 0
 idle_spin = 200
@@ -147,7 +147,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 512
 assume_aligned_only = 0
 idle_spin = 200
@@ -155,7 +155,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 4
+workers_per_drive = 4
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
@@ -163,7 +163,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 4
+workers_per_drive = 4
 queue_depth = 8
 assume_aligned_only = 0
 idle_spin = 200
@@ -171,7 +171,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 4
+workers_per_drive = 4
 queue_depth = 32
 assume_aligned_only = 0
 idle_spin = 200
@@ -179,7 +179,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 8
+workers_per_drive = 8
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
@@ -187,7 +187,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 8
+workers_per_drive = 8
 queue_depth = 32
 assume_aligned_only = 0
 idle_spin = 200
@@ -195,151 +195,151 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 2
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q2_imagenetish"
+name = "w1_q2_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 4
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q4_imagenetish"
+name = "w1_q4_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 16
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q16_imagenetish"
+name = "w1_q16_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 32
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q32_imagenetish"
+name = "w1_q32_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 64
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q64_imagenetish"
+name = "w1_q64_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 128
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q128_imagenetish"
+name = "w1_q128_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 256
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t1_q256_imagenetish"
+name = "w1_q256_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q1_imagenetish"
+name = "w2_q1_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 16
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q16_imagenetish"
+name = "w2_q16_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 32
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q32_imagenetish"
+name = "w2_q32_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 64
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q64_imagenetish"
+name = "w2_q64_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 128
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q128_imagenetish"
+name = "w2_q128_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 256
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q256_imagenetish"
+name = "w2_q256_imagenetish"
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 512
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t2_q512_imagenetish"
+name = "w2_q512_imagenetish"
 
 [[config]]
-io_threads = 4
+workers_per_drive = 4
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t4_q1_imagenetish"
+name = "w4_q1_imagenetish"
 
 [[config]]
-io_threads = 8
+workers_per_drive = 8
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 200
 datasets = ["imagenetish"]
 mode = ["stream", "async"]
-name = "t8_q1_imagenetish"
+name = "w8_q1_imagenetish"
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 1
 assume_aligned_only = 1
 idle_spin = 200
@@ -347,7 +347,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 2
 assume_aligned_only = 1
 idle_spin = 200
@@ -355,7 +355,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 512
 assume_aligned_only = 1
 idle_spin = 200
@@ -363,7 +363,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 8
 assume_aligned_only = 1
 idle_spin = 200
@@ -371,7 +371,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 4
+workers_per_drive = 4
 queue_depth = 32
 assume_aligned_only = 1
 idle_spin = 200
@@ -379,7 +379,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 8
+workers_per_drive = 8
 queue_depth = 32
 assume_aligned_only = 1
 idle_spin = 200
@@ -387,7 +387,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 0
@@ -395,7 +395,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 4
 assume_aligned_only = 0
 idle_spin = 0
@@ -403,7 +403,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = 0
@@ -411,7 +411,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 8
 assume_aligned_only = 0
 idle_spin = 0
@@ -419,7 +419,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 512
 assume_aligned_only = 0
 idle_spin = 0
@@ -427,7 +427,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 1
 assume_aligned_only = 1
 idle_spin = 0
@@ -435,7 +435,7 @@ datasets = ["filesize8gib", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 1
 assume_aligned_only = 0
 idle_spin = "busy"
@@ -443,7 +443,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 1
+workers_per_drive = 1
 queue_depth = 4
 assume_aligned_only = 0
 idle_spin = "busy"
@@ -451,7 +451,7 @@ datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
 mode = ["sync", "stream", "async"]
 
 [[config]]
-io_threads = 2
+workers_per_drive = 2
 queue_depth = 8
 assume_aligned_only = 0
 idle_spin = "busy"

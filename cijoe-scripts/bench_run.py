@@ -45,7 +45,7 @@ def _parse_summary(text):
     return out
 
 
-def _append_record(cijoe, args, log_name, text, io_threads, queue_depth,
+def _append_record(cijoe, args, log_name, text, workers_per_drive, queue_depth,
                    cpu_mask, assume_aligned_only, idle_spin, busy_spin,
                    error=None):
     artifacts = Path(cijoe.output_path) / "artifacts"
@@ -59,7 +59,7 @@ def _append_record(cijoe, args, log_name, text, io_threads, queue_depth,
                 "cpu_governor", "cuda", "nvme_bdf", "nvme_model", "nvme_link",
                 "fs", "gpu_model", "hugepages_2m")
     record = {
-        "schema_version": 3,
+        "schema_version": 4,
         "run_id": f"{meta['timestamp']}-{meta['hostname']}",
         "run_timestamp": meta["timestamp"],
         "opends": {"sha": meta.get("commit_sha", ""),
@@ -74,7 +74,8 @@ def _append_record(cijoe, args, log_name, text, io_threads, queue_depth,
             "cold_cache": True,
             "batches": args.batches,
             "batch_size": args.batch_size,
-            "io_threads": int(io_threads) if opends and io_threads else None,
+            "workers_per_drive": int(workers_per_drive)
+            if opends and workers_per_drive else None,
             "queue_depth": int(queue_depth) if opends and queue_depth else None,
             "cpu_mask": cpu_mask if opends and cpu_mask else None,
             "assume_aligned_only": bool(assume_aligned_only) if opends else None,
@@ -119,11 +120,21 @@ def add_args(parser):
     parser.add_argument("--mode", choices=list(MODE_SUFFIX), default="sync")
 
 
+def _gpu_workers(spec):
+    """The GPU count of an OPENDS_AISIO_WORKERS_PER_DRIVE value, or None."""
+    for item in (spec or "").split(","):
+        key, _, count = item.partition("=")
+        if key.startswith("gpu"):
+            return count
+    return None
+
+
 def main(args, cijoe):
     args.batches = _batches_override(args.data_dir, args.batches)
     if args.batches is None:
         return 1
-    io_threads = os.environ.get("OPENDS_AISIO_IO_THREADS")
+    workers = os.environ.get("OPENDS_AISIO_WORKERS_PER_DRIVE")
+    workers_per_drive = _gpu_workers(workers)
     queue_depth = os.environ.get("OPENDS_AISIO_QUEUE_DEPTH")
     cpu_mask = os.environ.get("OPENDS_AISIO_CPU_MASK")
     aligned = os.environ.get("OPENDS_AISIO_ASSUME_ALIGNED_ONLY")
@@ -131,8 +142,8 @@ def main(args, cijoe):
     spin = os.environ.get("OPENDS_AISIO_IDLE_SPIN")
     busy_spin = spin == "busy"
     idle_spin = None if busy_spin else spin
-    knobs = (f" io_threads={io_threads} queue_depth={queue_depth}"
-             f" cpu_mask={cpu_mask}"
+    knobs = (f" workers_per_drive={workers_per_drive}"
+             f" queue_depth={queue_depth} cpu_mask={cpu_mask}"
              f" assume_aligned_only={int(assume_aligned_only)}"
              f" idle_spin={spin}"
              if args.backend == "opends" else "")
@@ -151,8 +162,8 @@ def main(args, cijoe):
         # lists the dataset from the directory, as it does for cufile.
         extra = ["--homi-id 1"]
         env += f"OPENDS_HOMI_MNT='{mnt}' "
-        if io_threads:
-            env += f"OPENDS_AISIO_IO_THREADS='{io_threads}' "
+        if workers:
+            env += f"OPENDS_AISIO_WORKERS_PER_DRIVE='{workers}' "
         if queue_depth:
             env += f"OPENDS_AISIO_QUEUE_DEPTH='{queue_depth}' "
         if cpu_mask:
@@ -186,7 +197,7 @@ def main(args, cijoe):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(state.output())
     log.info(f"wrote {out}")
-    _append_record(cijoe, args, out.name, state.output(), io_threads,
+    _append_record(cijoe, args, out.name, state.output(), workers_per_drive,
                    queue_depth, cpu_mask, assume_aligned_only, idle_spin,
                    busy_spin, error=f"filperf rc={err}" if err else None)
     if err:
