@@ -14,8 +14,10 @@
  * unbound from the target device before opends_driver_open runs.
  *
  * A write that lands inside a file's written extents goes the same way in
- * reverse, GPU memory to NVMe by DMA, under the lease. Any other write to a
- * file goes through the mounted file system; see opends_aisio_posix.c.
+ * reverse, GPU memory to NVMe by DMA, under the lease. Under a layout lease a
+ * write of whole blocks does too where the file has no data blocks: the file
+ * system gives them and the driver commits them. Any other write to a file
+ * goes through the mounted file system; see opends_aisio_posix.c.
  */
 
 #define _GNU_SOURCE
@@ -369,6 +371,31 @@ stream_bounce_free(struct opends_stream *s, struct driver *d)
 	s->bounce_desc_dev = 0;
 }
 
+/* An extent of xal in bytes of the file and LBAs of the drive. */
+static int
+extent_convert(struct driver *d, struct xal_extent *e,
+               struct opends_extent *out)
+{
+	struct xal_extent_converted b = {0};
+	int rc;
+
+	if (!e || (e->flag & XAL_EXTENT_NOADDR)) {
+		return -ENOENT;
+	}
+	rc = xal_extent_in_bytes(d->xal, e, &b);
+	if (rc < 0) {
+		return rc;
+	}
+	if (b.start_block & (uint64_t)(d->lba_size - 1)) {
+		return -EIO;
+	}
+	out->file_offset = b.start_offset;
+	out->slba = b.start_block >> d->lba_shift;
+	out->length = b.size;
+	out->flag = e->flag;
+	return 0;
+}
+
 /* The extents of a registered file, from the lease taken at registration.
  * xal counts the caller as a reader until the matching release, which is
  * what keeps a writer's open() or truncate() waiting until the DMA is done.
@@ -410,35 +437,29 @@ lease_extents(struct driver *d, struct registered_file *h,
 		goto err;
 	}
 	for (uint32_t i = 0; i < xe->count; i++) {
-		struct xal_extent *e =
-		        xal_extent_at(d->xal, xe->extent_idx + i);
-		struct xal_extent_converted b = {0};
-
-		if (!e || (e->flag & XAL_EXTENT_NOADDR)) {
-			rc = -ENOENT;
-			goto err;
-		}
-		rc = xal_extent_in_bytes(d->xal, e, &b);
+		rc = extent_convert(
+		        d, xal_extent_at(d->xal, xe->extent_idx + i), &ex[i]);
 		if (rc < 0) {
 			goto err;
 		}
-		if (b.start_block & (uint64_t)(d->lba_size - 1)) {
-			rc = -EIO;
-			goto err;
-		}
-		ex[i].file_offset = b.start_offset;
-		ex[i].slba = b.start_block >> d->lba_shift;
-		ex[i].length = b.size;
-		ex[i].flag = e->flag;
 	}
 	*out = ex;
 	*out_n = xe->count;
+	__atomic_add_fetch(&h->holds, 1, __ATOMIC_ACQ_REL);
 	return 0;
 
 err:
 	free(ex);
 	xal_extents_release(d->xal, h->lease);
 	return rc;
+}
+
+/* Give back what lease_extents() took, where no DMA went through them. */
+static void
+drop_extents(struct driver *d, struct registered_file *h)
+{
+	xal_extents_release(d->xal, h->lease);
+	__atomic_sub_fetch(&h->holds, 1, __ATOMIC_ACQ_REL);
 }
 
 /* Whole LBAs cannot be DMAed to a destination off a dword: upcie wants the
@@ -748,10 +769,43 @@ range_is_data(const struct registered_file *h, const struct opends_extent *ex,
 	return range_covered(ex, n, start, end);
 }
 
+/* Whether the file system can give a write by DMA the blocks of its range, as
+ * it does for the holder of a layout: the commit takes whole blocks. */
+static bool
+range_on_blocks(const struct driver *d, uint64_t start, uint64_t end)
+{
+	if (!d->cfg.layout_lease) {
+		return false;
+	}
+	return !((start | end) & (xal_get_sb_blocksize(d->xal) - 1));
+}
+
+/* Whether a write by DMA is to ask for them. Not past the end of a file that
+ * ends inside a block: the commit zeros nothing, and what the drive holds
+ * behind that end would show. */
+static bool
+range_takes_layout(const struct driver *d, const struct registered_file *h,
+                   uint64_t start, uint64_t end)
+{
+	struct stat st;
+	int err;
+
+	if (!range_on_blocks(d, start, end)) {
+		return false;
+	}
+	err = fstat(h->fd, &st);
+	if (err < 0) {
+		return false;
+	}
+	return start <= (uint64_t)st.st_size ||
+	       !((uint64_t)st.st_size & (xal_get_sb_blocksize(d->xal) - 1));
+}
+
 /* Whether a write to a file goes by DMA: the device would take it from a raw
  * handle and the file holds data blocks for all of it, so it changes no
- * mapping. The op takes the extents again when it starts. A write that does
- * not qualify is staged, which is always safe. */
+ * mapping, or the file system can give it the blocks under a layout lease.
+ * The op takes the extents again when it starts. A write that does not
+ * qualify is staged, which is always safe. */
 static bool
 write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
              size_t size, off_t file_offset)
@@ -780,14 +834,90 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
 	if (!opends_aisio_range_registered(d, src, size)) {
 		return false;
 	}
+	/* a kernel write is breaking the layout lease: taking it again under
+	 * that write would leave it waiting. The op plans after the write. */
+	if (d->cfg.layout_lease &&
+	    __atomic_load_n(&h->wr_done, __ATOMIC_ACQUIRE) !=
+	            __atomic_load_n(&h->wr_started, __ATOMIC_ACQUIRE)) {
+		return range_takes_layout(d, h, start, start + size);
+	}
 	err = lease_extents(d, h, &ex, &n);
 	if (err < 0) {
-		return false;
+		/* the map is being read again: the op asks for the blocks */
+		return err == -EAGAIN &&
+		       range_takes_layout(d, h, start, start + size);
 	}
-	dma = range_is_data(h, ex, n, start, start + size);
+	dma = range_is_data(h, ex, n, start, start + size) ||
+	      range_takes_layout(d, h, start, start + size);
 	free(ex);
-	xal_extents_release(d->xal, h->lease);
+	drop_extents(d, h);
 	return dma;
+}
+
+/* Commit the writes whose commit xal keeps for the file. xal also does it
+ * by itself before it gives the lease up. */
+static int
+flush_commits(struct driver *d, struct registered_file *h)
+{
+	if (!__atomic_exchange_n(&h->kept, 0, __ATOMIC_ACQ_REL)) {
+		return 0;
+	}
+	return xal_extents_commit_flush(d->xal, h->lease);
+}
+
+/* The extents of a write to a file by DMA: those the op holds, when they have
+ * data blocks for all of it. Under a layout lease the file system gives the
+ * range blocks otherwise, and those are written and then committed. Drops
+ * the hold on failure. */
+static int
+plan_file_write(struct driver *d, struct file_op *op)
+{
+	struct registered_file *h = op->h;
+	struct io_plan *p = &op->plan;
+	struct xal_extent *xe = NULL;
+	uint32_t n = 0;
+	int err;
+
+	op->wr.commit = false;
+	if (range_is_data(h, p->extents, p->extent_count, p->req_start,
+	                  p->req_end)) {
+		return 0;
+	}
+	free(p->extents);
+	p->extents = NULL;
+	p->extent_count = 0;
+
+	/* the file may have changed since the call chose DMA */
+	err = -ESTALE;
+	if (range_on_blocks(d, p->req_start, p->req_end)) {
+		err = xal_extents_map_write(d->xal, h->lease, p->req_start,
+		                            p->req_end - p->req_start, &xe, &n);
+	}
+	if (err == 0) {
+		p->extents = calloc(n ? n : 1, sizeof(*p->extents));
+		if (!p->extents) {
+			err = -ENOMEM;
+		}
+	}
+	for (uint32_t i = 0; i < n && err == 0; i++) {
+		err = extent_convert(d, &xe[i], &p->extents[i]);
+		/* unwritten blocks are what the write fills */
+		p->extents[i].flag = 0;
+	}
+	free(xe);
+	if (err == 0 &&
+	    !range_covered(p->extents, n, p->req_start, p->req_end)) {
+		err = -EIO;
+	}
+	if (err < 0) {
+		free(p->extents);
+		p->extents = NULL;
+		drop_extents(d, h);
+		return err;
+	}
+	p->extent_count = n;
+	op->wr.commit = true;
+	return 0;
 }
 
 /* Queue zeros for a part of a read that no extent covers, with the worker's
@@ -916,6 +1046,15 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		op->err = OPENDS_INVALID_VALUE;
 		return;
 	}
+	/* a read finds the blocks of a kept commit as unwritten: commit first
+	 */
+	if (!op->is_write && !op->h->raw) {
+		err = flush_commits(d, op->h);
+		if (err < 0) {
+			op->err = OPENDS_FS_SETUP_ERROR;
+			return;
+		}
+	}
 	if (!op->is_write &&
 	    needs_kernel_read(d, p->dst_base, size, p->req_start)) {
 		/* a raw handle has no kernel read path */
@@ -939,7 +1078,16 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		        __atomic_load_n(&op->h->wr_started, __ATOMIC_ACQUIRE);
 		op->wr_busy = __atomic_load_n(&op->h->wr_done,
 		                              __ATOMIC_ACQUIRE) != op->wr_seen;
+		/* A kernel write breaks a layout lease, the driver's own
+		 * too, and waits for the readers: the write goes first. */
+		if (d->cfg.layout_lease && op->wr_busy) {
+			op->planned = false;
+			return;
+		}
 		err = lease_extents(d, op->h, &p->extents, &p->extent_count);
+		if (err == 0 && op->is_write) {
+			err = plan_file_write(d, op);
+		}
 	}
 	if (err == -EAGAIN && lease_wait(d, op)) {
 		/* the old map is being recalled: plan again on a later pass */
@@ -948,17 +1096,6 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 	}
 	op->lease_wait_ns = 0;
 	if (err < 0) {
-		op->err = OPENDS_FS_SETUP_ERROR;
-		return;
-	}
-	/* the file may have changed since the call chose DMA for a write */
-	if (op->is_write && !op->h->raw &&
-	    !range_is_data(op->h, p->extents, p->extent_count, p->req_start,
-	                   p->req_end)) {
-		free(p->extents);
-		p->extents = NULL;
-		p->extent_count = 0;
-		xal_extents_release(d->xal, op->h->lease);
 		op->err = OPENDS_FS_SETUP_ERROR;
 		return;
 	}
@@ -1184,6 +1321,7 @@ release_extents(struct file_op *op)
 		return;
 	}
 	rc = xal_extents_release(drv->xal, h->lease);
+	__atomic_sub_fetch(&h->holds, 1, __ATOMIC_ACQ_REL);
 	op->held = false;
 	if (rc == -ESTALE &&
 	    (op->wr_busy || __atomic_load_n(&h->wr_started, __ATOMIC_ACQUIRE) !=
@@ -1301,6 +1439,39 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 	return false;
 }
 
+/* Tell the file system that the blocks it gave a write by DMA hold the
+ * write: they read as zeros until then, and the file does not reach them. A
+ * write that failed leaves them so. */
+static void
+commit_write(struct driver *d, struct file_op *op)
+{
+	uint64_t start = (uint64_t)op->wr.file_offset;
+	uint32_t kept;
+	int err;
+
+	if (op->err) {
+		return;
+	}
+	if (d->cfg.layout_commit_every == 1) {
+		err = xal_extents_commit(d->xal, op->h->lease, start,
+		                         op->wr.size, start + op->wr.size);
+	} else {
+		err = xal_extents_commit_later(d->xal, op->h->lease, start,
+		                               op->wr.size);
+		if (err == 0) {
+			kept = __atomic_add_fetch(&op->h->kept, 1,
+			                          __ATOMIC_ACQ_REL);
+			if (d->cfg.layout_commit_every &&
+			    kept >= d->cfg.layout_commit_every) {
+				err = flush_commits(d, op->h);
+			}
+		}
+	}
+	if (err < 0) {
+		op->err = OPENDS_FS_SETUP_ERROR;
+	}
+}
+
 static void
 reap_in_flight(struct io_worker *w, struct file_op *op)
 {
@@ -1317,8 +1488,10 @@ reap_in_flight(struct io_worker *w, struct file_op *op)
 		return;
 	}
 	/* the kernel did not see a write by DMA: the cached pages it touched
-	 * are old, and only whole pages are dropped */
-	if (op->held && op->is_write) {
+	 * are old, and only whole pages are dropped. A commit drops them. */
+	if (op->held && op->is_write && op->wr.commit) {
+		commit_write(w->drv, op);
+	} else if (op->held && op->is_write) {
 		page = sysconf(_SC_PAGESIZE);
 		lo = op->wr.file_offset & ~(page - 1);
 		hi = (op->wr.file_offset + (off_t)op->wr.size + page - 1) &
@@ -1660,11 +1833,16 @@ xal_open_lease(struct driver *d)
 	}
 	opts.watch_mode = XAL_WATCHMODE_READ_LEASE;
 	opts.mountpoint = d->cfg.mount;
+	opts.lease_layout = d->cfg.layout_lease;
+	opts.lease_layout_ahead = d->cfg.layout_ahead_nbytes;
 	rc = xal_open_from_uri(d->cfg.mount, &xal, &opts);
 	if (rc < 0) {
 		fprintf(stderr,
-		        "aisio: xal_open_from_uri(%s) failed; err(%d)\n",
-		        d->cfg.mount, rc);
+		        "aisio: xal_open_from_uri(%s) failed; err(%d)%s\n",
+		        d->cfg.mount, rc,
+		        d->cfg.layout_lease && rc == -ENOENT
+		                ? "; is the layout_lease module loaded?"
+		                : "");
 		return rc;
 	}
 	__atomic_store_n(&d->xal, xal, __ATOMIC_RELEASE);

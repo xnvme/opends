@@ -537,6 +537,13 @@ opends_write_poll(struct io_worker *w, struct file_op *op)
 	struct file_op_write *wr = &op->wr;
 	uint32_t landed = write_landed(wr);
 
+	/* the pwrite breaks a layout lease, and would wait for these reads,
+	 * which may be this thread's own */
+	if (w->drv->cfg.layout_lease && !op->err && wr->round < wr->rounds &&
+	    __atomic_load_n(&op->h->holds, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+
 	while (!op->err && wr->round < wr->rounds && landed > wr->round) {
 		write_pwrite_round(w, op);
 		wr->round++;
