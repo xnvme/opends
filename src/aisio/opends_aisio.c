@@ -993,7 +993,8 @@ plan_io_op(struct io_worker *w, struct file_op *op)
  * that starts away from where the last one ended is slow while other commands
  * are in flight, so it waits until no admitted read has any. The oldest
  * refused read goes first and holds back younger ones. At queue depth 1 no
- * read waits: a read alone has one command in flight then. */
+ * read waits: a read alone has one command in flight then. The rule can be
+ * turned off, since not every drive is slow on such reads. */
 static bool
 admit_read(struct driver *d, struct file_op *op)
 {
@@ -1003,7 +1004,7 @@ admit_read(struct driver *d, struct file_op *op)
 	bool continues;
 	bool admit;
 
-	if (d->cfg.queue_depth == 1) {
+	if (!d->cfg.read_admission || d->cfg.queue_depth == 1) {
 		return true;
 	}
 

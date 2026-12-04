@@ -183,6 +183,16 @@ steps:
         '{{ config.test.build_dir }}/test_coherency_aisio' \
           '{{ config.test.mount_point }}/opends_tests/coherency_large.bin'
 
+  - name: test_coherency_no_admission_aisio
+    run: |
+      # The same reads with none held back, so the ones that jump overlap on the drive.
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_READ_ADMISSION=0 \
+        '{{ config.test.build_dir }}/test_coherency_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/coherency_large.bin'
+
   - name: test_sparse_read_aisio
     run: |
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \

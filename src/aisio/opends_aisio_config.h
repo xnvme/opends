@@ -24,6 +24,7 @@ struct aisio_config {
 	bool busy_spin;
 	uint64_t cpu_mask;
 	bool assume_aligned_only;
+	bool read_admission; /* a read that jumps waits, see admit_read() */
 	bool raw_block_enabled;
 	size_t host_heap_nbytes;
 	size_t device_heap_nbytes;

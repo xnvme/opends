@@ -224,6 +224,11 @@ the open.
   reads go one at a time whatever the depth and the number of workers. A
   read issued after one that waits goes after it, whatever its size, and a
   stream read that waits keeps its stream waiting. At depth 1 no read waits.
+- `OPENDS_AISIO_READ_ADMISSION`: `0` turns that waiting off, so every read
+  goes to the drive as soon as its worker reaches it. Default `1`. The
+  waiting helps a drive that slows down when reads at different places
+  interleave, and it was measured on one such drive. On a drive that does
+  not slow down, it only limits what is in flight.
 - `OPENDS_AISIO_CPU_MASK`: Hex mask of CPUs for the workers (e.g. `0xf0`).
   Each worker gets a one-CPU affinity via `pthread_attr_setaffinity_np(3)`:
   worker i takes set bit i mod popcount, so a mask with fewer bits than
