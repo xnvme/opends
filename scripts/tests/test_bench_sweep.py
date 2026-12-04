@@ -56,6 +56,12 @@ class Sweep(unittest.TestCase):
         self.assertIn("t1_q256", on)
         self.assertEqual(off, {f"{leg}_noadmit" for leg in on})
 
+    def test_the_list_for_an_enterprise_drive_has_it_off_everywhere(self):
+        legs = self.legs("--sweep-file",
+                         str(REPO / "scripts/bench/enterprise-drive-sweep.toml"))
+        self.assertEqual(len(legs), 24)
+        self.assertEqual(set(legs.values()), {"0"})
+
     def test_the_flag_sweeps_it(self):
         self.assertEqual(self.legs("--read-admission", "0,1"),
                          {"t1_q256_noadmit": "0", "t1_q256": "1"})
