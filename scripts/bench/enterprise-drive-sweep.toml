@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# The sweep for a machine with an enterprise drive: pass it to run.py with
+# --sweep-file. It differs from sweep.toml in three ways. The read admission
+# is off, since it costs throughput on a drive that keeps its rate when reads
+# at different places interleave. The knob studies of sweep.toml are left
+# out. So are the small files: their legs register 4096 buffers, which a
+# drive behind an IOMMU refuses (xnvme_buf_register, -ENOSPC).
+
+[[config]]
+io_threads = 1
+queue_depth = 1
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 4
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 8
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 16
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 32
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 64
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 128
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 1
+queue_depth = 256
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 1
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 4
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 8
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 16
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 32
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 64
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 128
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 2
+queue_depth = 256
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 1
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 4
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 8
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 16
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 32
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 64
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 128
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]
+
+[[config]]
+io_threads = 4
+queue_depth = 256
+assume_aligned_only = 0
+idle_spin = 200
+read_admission = 0
+datasets = ["filesize8gib", "tiktokish", "lmcacheish"]
+mode = ["sync", "stream", "async"]

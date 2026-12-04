@@ -508,7 +508,9 @@ python scripts/bench/report.py
 
 `run.py` measures the configs in `scripts/bench/sweep.toml`. `report.py`
 turns the records into `report.md`, `sweep.csv` and `report.png`. Each
-script's `--help` covers its own flags.
+script's `--help` covers its own flags. `--sweep-file` takes another list:
+`scripts/bench/enterprise-drive-sweep.toml` is the one for a machine with
+an enterprise drive, with the read admission off.
 
 The perf table above is edited by hand from these reports. Every `filperf`
 run drops page caches first, so the numbers are cold-cache, N=1.
