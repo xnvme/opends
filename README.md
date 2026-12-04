@@ -77,7 +77,7 @@ fresh Ubuntu installation.
 
 ### Build
 
-xNVMe (v0.8.0), xal (v0.5.0) and OpenDS:
+xNVMe (v0.8.0), xal (one commit on v0.5.0, in no release yet) and OpenDS:
 
 ```sh
 git clone https://github.com/xnvme/xnvme
@@ -89,9 +89,9 @@ meson compile -C build
 meson install -C build
 cd ..
 
-git clone https://github.com/xnvme/xal
+git clone https://github.com/fmma/xal
 cd xal
-git checkout v0.5.0
+git checkout cd81407c38e463b38c492f03017c2c5e1476a75f
 git submodule update --init --recursive
 meson setup build
 meson compile -C build
