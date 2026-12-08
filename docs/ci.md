@@ -94,6 +94,8 @@ to some knob values.
 `transport.toml` as `configs/transport.toml.example`, with the machine's
 address, a key that logs in to root there and `fail_fast` as the example
 has it, and a `test.toml` with the machine's `nvme_bdf` and `mount_point`.
+A machine with more drives to test on lists them in `more_nvme_bdfs` and
+`more_mount_points`, as `configs/test.toml.example` shows.
 
 The run keeps nothing on the machine, so that it measures the commit and
 its pins and nothing a run before it left. Every path of the job is in
@@ -119,13 +121,13 @@ on its driver, or the machine does not answer, the script touches
 nothing there: the steps that end a stack need the directory and
 `/run/homi`. Run
 `/tmp/opends-run/src/opends/tasks/steps/homi_stack_down.sh <BDF>` there,
-then remove the directory; `not-as-found.txt` beside the logs names what
-else differs. On a machine that keeps its drive on
-`vfio-pci` or `uio_pci_generic`, the opends bench runs and leaves the
-drive there; a job that needs the kernel driver stops at the step that
-binds it. The workstation needs cijoe and an rsync of 3.2.3 or newer,
-and the machine needs step 1 of "Runner machine" below. A record of such
-a run has no `ci` block.
+with the drives of the config as one comma-separated list, then remove the
+directory; `not-as-found.txt` beside the logs names what else differs. On
+a machine that keeps its drive on `vfio-pci` or `uio_pci_generic`, the
+opends bench runs and leaves the drive there; a job that needs the kernel
+driver stops at the step that binds it. The workstation needs cijoe and an
+rsync of 3.2.3 or newer, and the machine needs step 1 of "Runner machine"
+below. A record of such a run has no `ci` block.
 
 `scripts/tests` runs the script against stub commands in the `test-ref`
 job.

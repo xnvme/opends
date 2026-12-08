@@ -30,6 +30,7 @@ key=$(basename "$0")
 [ "$key" = cijoe ] && key=$4
 echo "$key" >> "$STUB_LOG"
 [ "$key" = cijoe-output-check ] && cat configs/transport.toml > "$STUB_LOG.transport"
+[ "$key" = cijoe-output-check ] && cat configs/test.toml > "$STUB_LOG.test"
 [ "$key" = run_tests.py ] && printf '%s\\n' "$@" > "$STUB_LOG.args"
 [ "$STUB_HANG" = "$key" ] && sleep 60
 if [ "$STUB_LITTER" = "$key" ]; then
@@ -63,6 +64,7 @@ shift
 exec sh -c "$*"
 """
 DRIVE = "sys/bus/pci/devices/0000:00:00.0"
+SECOND = "sys/bus/pci/devices/0000:00:01.0"
 TRANSPORT = """[cijoe.workflow]
 fail_fast = true
 
@@ -103,8 +105,8 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("scripts/bench/results.py", cmds)
 
     def test_every_path_of_a_job_is_in_the_run_directory(self):
-        doc = tomllib.loads(cijoe_job.TEST_TOML.format(
-            d="/run-dir", nvme_bdf="0000:01:00.0", mount_point="/mnt"))
+        doc = tomllib.loads(cijoe_job.test_toml(
+            {"nvme_bdf": "0000:01:00.0", "mount_point": "/mnt"}, "/run-dir"))
         paths = [v for table in doc.values() for k, v in table.items()
                  if k not in ("nvme_bdf", "mount_point")]
         self.assertEqual(len(paths), 6)
@@ -228,6 +230,34 @@ class Run(unittest.TestCase):
     def test_a_drive_that_is_not_back_on_its_driver_is_left_alone(self):
         self.assertEqual(self.start("bench", STUB_LITTER="run.py",
                                     STUB_MOVE="run.py").wait(), 1)
+        self.left_alone()
+
+    def more_drives(self):
+        (self.base / "pairs/box/test.toml").write_text(
+            TEST + 'more_nvme_bdfs = "0000:00:01.0"\nmore_mount_points = "/mnt/more"\n')
+        (self.sysroot / SECOND).mkdir(parents=True)
+        (self.sysroot / SECOND / "driver").symlink_to("../drivers/vfio-pci")
+
+    def test_more_drives_of_the_pair_reach_the_job(self):
+        self.more_drives()
+        self.assertEqual(self.start("bench").wait(), 0)
+        used = tomllib.loads(Path(f"{self.log}.test").read_text())["test"]
+        self.assertEqual((used["more_nvme_bdfs"], used["more_mount_points"]),
+                         ("0000:00:01.0", "/mnt/more"))
+
+    def test_the_datasets_of_every_drive_are_mounted_again(self):
+        self.more_drives()
+        with open(self.sysroot / "mounts", "a") as f:
+            f.write("/mnt/more /dev/nvme1n1\n")
+        self.assertEqual(self.start("bench", STUB_LITTER="run.py").wait(), 3)
+        self.assertEqual(self.as_root(), ["rmmod vfio_pci",
+                                          "mount /dev/nvme0n1 /mnt/datasets",
+                                          "mount /dev/nvme1n1 /mnt/more"])
+
+    def test_another_drive_that_is_not_back_on_its_driver_is_left_alone(self):
+        self.more_drives()
+        self.assertEqual(self.start("bench", STUB_LITTER="run.py",
+                                    STUB_MOVE="run.py", DRIVE=SECOND).wait(), 1)
         self.left_alone()
 
     def test_a_machine_that_does_not_answer_at_the_end_is_named(self):
