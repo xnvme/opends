@@ -270,8 +270,9 @@ steps:
       # the pattern at its start and room behind it for a large write. Where
       # its blocks are and the size of the namespace go to the test. The file
       # stays until raw_block_clean, so the file system keeps the blocks
-      # allocated to it meanwhile.
-      cd '{{ config.test.mount_point }}/opends_tests' && \
+      # allocated to it meanwhile. /run/homi/raw_range is there from the
+      # start, since raw_block_clean goes by it.
+      : > /run/homi/raw_range && cd '{{ config.test.mount_point }}/opends_tests' && \
         dd if=/dev/zero of=raw_block_pattern.bin bs=5M count=1 conv=fsync status=none && \
         dd if=sync_read_pattern.bin of=raw_block_pattern.bin conv=notrunc,fsync status=none && \
         range=$(python3 '{{ config.test.repo_path }}/tasks/steps/first_extent.py' raw_block_pattern.bin) && \
@@ -302,8 +303,10 @@ steps:
     run: |
       # The raw block test's pattern file had to outlive the unmount. Remove
       # it now that nvme is rebound, and leave the namespace unmounted, as
-      # homi_stack_down does.
-      rm -f /run/homi/raw_range && \
+      # homi_stack_down does. Without raw_block_prep there is no file, and the
+      # drive may be one that never goes to nvme.
+      [ ! -e /run/homi/raw_range ] && echo "no raw block pattern file to remove" || { \
         '{{ config.test.repo_path }}/tasks/steps/mount_nvme.sh' '{{ config.test.nvme_bdf }}' '{{ config.test.mount_point }}' && \
         rm -f '{{ config.test.mount_point }}/opends_tests/raw_block_pattern.bin' && \
-        umount '{{ config.test.mount_point }}'
+        umount '{{ config.test.mount_point }}' && \
+        rm -f /run/homi/raw_range; }
