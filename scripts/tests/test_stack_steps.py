@@ -13,9 +13,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 BDF = "0000:4b:00.0"
+OTHER = "0000:4c:00.0"
 STEPS = ("check_stack_down.sh", "unbind_nvme.sh", "homi_stack_up.sh",
          "homi_stack_down.sh", "bind_nvme.sh", "rebind_nvme.sh")
-STUB = '#!/bin/sh\necho "$(basename "$0")" >> "$(dirname "$0")/called"\n'
+STUB = '#!/bin/sh\necho "$(basename "$0") $*" >> "$(dirname "$0")/called"\n'
 # no HOMI process and no ublk mount, whatever the machine of the test has
 QUIET = {"pgrep": "#!/bin/sh\nexit 1\n", "findmnt": "#!/bin/sh\n"}
 
@@ -58,8 +59,9 @@ class Steps(unittest.TestCase):
                               text=True, env=env).returncode
 
     def called(self):
+        """The stubs that ran, each with its arguments."""
         f = self.tmp / "called"
-        return f.read_text().split() if f.exists() else []
+        return [line.strip() for line in f.read_text().splitlines()] if f.exists() else []
 
     def hold(self, node=None):
         held = open(node or self.dev / "resource0")
@@ -96,6 +98,41 @@ class Steps(unittest.TestCase):
         self.hold(self.tmp / "dev/vfio/noiommu-7")
         self.assertEqual(self.step("check_stack_down.sh", BDF), 1)
 
+    def other(self, driver=None):
+        """A second drive, on driver when one is given."""
+        dev = self.tmp / "pci/devices" / OTHER
+        dev.mkdir(exist_ok=True)
+        (dev / "resource0").touch()
+        (dev / "driver").unlink(missing_ok=True)
+        if driver:
+            (self.tmp / "pci/drivers" / driver).mkdir(exist_ok=True)
+            (dev / "driver").symlink_to(self.tmp / "pci/drivers" / driver)
+
+    def test_the_check_goes_through_every_drive_of_a_list(self):
+        self.on("vfio-pci")
+        self.other("vfio-pci")
+        self.assertEqual(self.step("check_stack_down.sh", f"{BDF},{OTHER}"), 0)
+        # a list that ends in a comma is the list before it
+        self.assertEqual(self.step("check_stack_down.sh", f"{BDF},"), 0)
+        self.other()
+        self.assertEqual(self.step("check_stack_down.sh", f"{BDF},{OTHER}"), 1)
+
+    def test_the_stack_up_wants_a_mount_for_each_drive(self):
+        self.on("vfio-pci")
+        self.other("vfio-pci")
+        self.assertNotEqual(
+            self.step("homi_stack_up.sh", f"{BDF},{OTHER}", self.tmp / "mnt"), 0)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.called(), [])
+
+    def test_each_drive_of_a_list_goes_back_to_where_it_came_from(self):
+        theirs = self.tmp / "run" / f"nvme_driver.{OTHER}"
+        self.record.write_text("vfio-pci\n")
+        theirs.write_text("nvme\n")
+        self.assertEqual(self.step("homi_stack_down.sh", f"{BDF},{OTHER}"), 0)
+        self.assertEqual(self.called()[1:], [f"rebind_nvme.sh {OTHER}"])
+        self.assertFalse(self.record.exists() or theirs.exists())
+
     def test_a_drive_with_userspace_is_reset_and_stays(self):
         self.on("vfio-pci")
         self.assertEqual(self.step("unbind_nvme.sh", BDF, self.tmp / "mnt"), 0)
@@ -123,7 +160,7 @@ class Steps(unittest.TestCase):
         other = self.tmp / "run/nvme_driver.0000:01:00.0"
         other.write_text("nvme\n")
         for record, expected in ((None, []), ("vfio-pci", []),
-                                 ("nvme", ["rebind_nvme.sh"])):
+                                 ("nvme", [f"rebind_nvme.sh {BDF}"])):
             (self.tmp / "called").unlink(missing_ok=True)
             if record:
                 self.record.write_text(record + "\n")
@@ -158,6 +195,11 @@ class Steps(unittest.TestCase):
         self.step("bind_nvme.sh", BDF)
         self.assertEqual(self.called(), ["clear_homi_stack.sh"])
         self.assertTrue((self.dev / "reset").exists())
+
+    def test_a_list_of_no_drives_is_refused(self):
+        for step in ("check_stack_down.sh", "homi_stack_down.sh"):
+            self.assertEqual(self.step(step, ""), 1, step)
+        self.assertEqual(self.called(), [])
 
 
 if __name__ == "__main__":
