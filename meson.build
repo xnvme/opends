@@ -184,6 +184,14 @@ executable('test_sync_read_prep',
   'tests/test_sync_read_prep.c',
 )
 
+# The aisio backend's reading of its environment needs no drive and no
+# accelerator, so it is tested in every build.
+executable('test_aisio_config',
+  'tests/test_aisio_config.c',
+  'src/aisio/opends_aisio_config.c',
+  include_directories : [opends_inc, opends_internal_inc],
+)
+
 if cufile_enabled
   executable('test_sync_read_cufile',
     'tests/test_sync_read_cufile.c',
