@@ -26,8 +26,12 @@ READY = {
 }
 
 
-def failures(facts, run_cmd=""):
-    return [text for level, text in host_check.judge(facts, TEST, run_cmd)
+TWO = {"test": {**TEST["test"], "more_nvme_bdfs": "0000:02:00.0",
+                "more_mount_points": "/mnt/more"}, "deps": TEST["deps"]}
+
+
+def failures(facts, run_cmd="", test=TEST, more=()):
+    return [text for level, text in host_check.judge([facts, *more], test, run_cmd)
             if level == "fail"]
 
 
@@ -50,8 +54,8 @@ class Judge(unittest.TestCase):
 
     def test_a_drive_that_userspace_has_already(self):
         found = host_check.judge(
-            {**READY, "drive_driver": "vfio-pci", "iommu": "DMA-FQ", "drive_ns": "",
-             "drive_fs": ""}, TEST)
+            [{**READY, "drive_driver": "vfio-pci", "iommu": "DMA-FQ", "drive_ns": "",
+              "drive_fs": ""}], TEST)
         self.assertEqual([text for level, text in found if level == "fail"], [])
         self.assertIn(("warn", "the file system of 0000:01:00.0 is not checked: "
                                "the drive is on vfio-pci"), found)
@@ -63,6 +67,23 @@ class Judge(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("it is on /, /boot", found[0])
 
+    def test_every_drive_of_the_config_is_checked(self):
+        second = {**READY, "drive_ns": "/dev/nvme1n1"}
+        self.assertEqual(failures(READY, test=TWO, more=[second]), [])
+        found = failures(READY, test=TWO, more=[{**second, "drive_mounts": "/ /boot"}])
+        self.assertEqual(len(found), 1)
+        self.assertIn("/dev/nvme1n1 is mounted nowhere but /mnt/more (it is on /, /boot)",
+                      found[0])
+        found = failures(READY, test=TWO, more=[{**second, "drive_class": "0x020000"}])
+        self.assertEqual(found, ["0000:02:00.0 is an NVMe function"])
+
+    def test_a_drive_without_a_mount_point_is_refused(self):
+        test = {"test": {**TWO["test"], "more_nvme_bdfs": "0000:02:00.0,0000:03:00.0"},
+                "deps": TEST["deps"]}
+        self.assertEqual(host_check.drives(test)[2], ("0000:03:00.0", ""))
+        found = failures(READY, test=test, more=[READY, READY])
+        self.assertEqual(found, ["a mount point for each drive of more_nvme_bdfs"])
+
     def test_a_stack_that_is_up(self):
         self.assertEqual(len(failures({**READY, "stack": "4711"})), 1)
 
@@ -71,7 +92,7 @@ class Judge(unittest.TestCase):
                  "module_nvidia-fs": "0"}
         self.assertEqual(failures(facts, "run.py --suite cufile"), [])
         warned = [text for level, text in
-                  host_check.judge(facts, TEST, "run.py --suite cufile")
+                  host_check.judge([facts], TEST, "run.py --suite cufile")
                   if level == "warn"]
         self.assertEqual(len(warned), 2)
         self.assertIn("missing: filesize8gib, tiktokish, imagenetish", warned[1])
@@ -92,12 +113,14 @@ class Gather(unittest.TestCase):
         (tmp / "ssh").write_text(SSH)
         (tmp / "ssh").chmod(0o755)
         test = {"test": {"nvme_bdf": "0000:01:00.0",
-                         "mount_point": f"/mnt/a b; touch {tmp}/made"}}
+                         "mount_point": f"/mnt/a b; touch {tmp}/made",
+                         "more_nvme_bdfs": "0000:02:00.0",
+                         "more_mount_points": f"/mnt/c; touch {tmp}/made"}}
         transport = {"cijoe": {"transport": {"ssh": {
             "hostname": "box", "username": "root", "key_filename": "/nonexistent"}}}}
         with mock.patch.dict(os.environ, {"PATH": f"{tmp}:{os.environ['PATH']}"}):
             facts, _ = host_check.gather(test, transport)
-        self.assertEqual(facts["mounted"], "0")
+        self.assertEqual([f["mounted"] for f in facts], ["0", "0"])
         self.assertFalse((tmp / "made").exists())
 
 

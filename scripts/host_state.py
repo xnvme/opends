@@ -30,19 +30,42 @@ SHOWN = 20
 # The tests put a directory here in place of /
 SYSROOT = os.environ.get("OPENDS_SYSROOT", "")
 
+# The name the kernel has for the namespace of a drive now. The kernel may give
+# the drive another name when the drive is bound again.
+NAMESPACE = r"""
+namespace() {
+	for blk in "$R"/sys/block/nvme*; do
+		case "$(readlink -f "$blk/device" 2> /dev/null)" in
+		*/"$1"/*) echo "/dev/${blk##*/}" && return ;;
+		esac
+	done
+}
+"""
+
 # Runs on the target as root: sections of lines, "## name" before each.
 PROBE = r"""
-BDF=$1
+BDFS=$1
 SKIP=$2
 R=$3
-dev=$R/sys/bus/pci/devices/$BDF
+%(namespace)s
 echo "## modules"
 cut -d' ' -f1 "$R/proc/modules" | sort
 echo "## drive"
-echo "driver $(basename "$(readlink "$dev/driver" 2> /dev/null)" 2> /dev/null)"
-echo "driver_override $(cat "$dev/driver_override" 2> /dev/null)"
+for BDF in ${BDFS//,/ }; do
+	dev=$R/sys/bus/pci/devices/$BDF
+	echo "$BDF driver $(basename "$(readlink "$dev/driver" 2> /dev/null)" 2> /dev/null)"
+	echo "$BDF driver_override $(cat "$dev/driver_override" 2> /dev/null)"
+done
 echo "## mounts"
-findmnt -rno TARGET,SOURCE | sort
+# the mount of a drive of the job has the drive's address as its source
+declare -A drive
+for BDF in ${BDFS//,/ }; do
+	ns=$(namespace "$BDF")
+	[ -z "$ns" ] || drive[$ns]=$BDF
+done
+findmnt -rno TARGET,SOURCE | while read -r at src; do
+	echo "$at ${src:+${drive[$src]:-$src}}"
+done | sort
 echo "## hugepages"
 for f in "$R"/sys/kernel/mm/hugepages/*/nr_hugepages; do
 	[ ! -e "$f" ] || echo "$f $(cat "$f")"
@@ -58,19 +81,21 @@ for d in %(dirs)s; do
 	find "$R$d" -xdev -path "$SKIP" -prune -o -printf '%%p\t%%y\t%%s\t%%T@\n' 2> /dev/null
 done
 find "$R/tmp" -mindepth 1 -maxdepth 1 ! -path "$SKIP" -printf '%%p\t%%y\t0\t0\n' 2> /dev/null
-""" % {"dirs": " ".join(DIRS)}
+""" % {"dirs": " ".join(DIRS), "namespace": NAMESPACE}
 
 
 class Target:
-    """The root login of the transport config, and the drive and the mount
-    point of the test config."""
+    """The root login of the transport config, and the drives and the mount
+    points of the test config. bdf is every drive, comma-separated."""
 
     def __init__(self, config_dir):
         with open(Path(config_dir) / "transport.toml", "rb") as f:
             ssh = tomllib.load(f)["cijoe"]["transport"]["ssh"]
         with open(Path(config_dir) / "test.toml", "rb") as f:
             test = tomllib.load(f)["test"]
-        self.bdf, self.mount = test["nvme_bdf"], test["mount_point"]
+        self.bdf = ",".join(filter(None, (test["nvme_bdf"], test.get("more_nvme_bdfs"))))
+        self.mounts = [test["mount_point"],
+                       *filter(None, test.get("more_mount_points", "").split(","))]
         self.login = [*SSH, f"{ssh['username']}@{ssh['hostname']}"]
 
     def run(self, script, *args, check=True):
@@ -149,10 +174,14 @@ def restore(target, run_dir, before, undo=True):
         return report(differences(before, after) + [f"kept: {run_dir}"])
     new = sorted(set(now["modules"]) - set(was["modules"])) if undo else []
     # a job that began with the datasets mounted ends with the drive not mounted
-    mounts = [dev for at, dev in (m.split(" ", 1) for m in
-                                  set(was["mounts"]) - set(now["mounts"]))
-              if undo and at == target.mount and dev.startswith("/dev/")]
+    bdfs = target.bdf.split(",")
+    mounts = sorted((dev, at) for at, dev in (m.split(" ", 1) for m in
+                                              set(was["mounts"]) - set(now["mounts"]))
+                    if undo and at in target.mounts
+                    and (dev in bdfs or dev.startswith("/dev/")))
     target.run(r"""
+R=$2
+%s
 # a pass for each: a module goes only after the ones that use it. rmmod, since
 # modprobe -r also takes modules that were loaded before the job
 for _ in %s; do
@@ -164,9 +193,10 @@ if [ -n "$3" ]; then
 	[ ! -d "$1/state/run-homi" ] || cp -a "$1/state/run-homi" "$2/run/homi"
 fi
 rm -rf -- "$1"
-""" % (*[" ".join(map(shlex.quote, new))] * 2,
-       "\n".join(f"mount {shlex.quote(dev)} {shlex.quote(target.mount)}"
-                 for dev in mounts)),
+""" % (NAMESPACE, *[" ".join(map(shlex.quote, new))] * 2,
+       "\n".join(f'mount "$(namespace {dev})" {shlex.quote(at)}' if dev in bdfs
+                 else f"mount {shlex.quote(dev)} {shlex.quote(at)}"
+                 for dev, at in mounts)),
                run_dir, SYSROOT, "undo" if undo else "")
     return report(differences(before, target.probe(run_dir)))
 
