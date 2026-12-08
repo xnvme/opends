@@ -7,6 +7,7 @@
 #define TEST_REF_COMMON_H_
 
 #include "opends.h"
+#include "test_mem.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -22,7 +23,7 @@ ref_buf_to_host(void *dst, const void *src, size_t n)
 static inline void *
 ref_alloc_acquire(size_t size)
 {
-	return opends_alloc(size);
+	return test_dev_alloc(size);
 }
 
 static inline void

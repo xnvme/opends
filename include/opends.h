@@ -19,10 +19,10 @@
  *     not supported.
  *
  *   - Buffer registration (cuFileBufRegister/Deregister) is offered
- *     alongside backend-owned allocation via opends_alloc/opends_free.
+ *     alongside backend-owned allocation via opends_mem_alloc/opends_free.
  *     Callers may allocate their own memory (e.g. cudaMalloc) and call
  *     opends_buf_register, or let the backend handle both with
- *     opends_alloc.
+ *     opends_mem_alloc.
  *
  * Error reporting:
  *
@@ -192,10 +192,30 @@ OPENDS_API void opends_handle_deregister(opends_handle_t fh);
 
 /*
  * Buffer allocation. Buffers used for I/O must be either allocated
- * through opends_alloc or registered with opends_buf_register so the
- * backend can set up DMA mappings.
+ * through opends_mem_alloc, or registered with opends_buf_register so
+ * the backend can set up DMA mappings.
+ *
+ * A buffer lives in one memory: a GPU's, or CPU memory that the storage
+ * device can DMA to. The memory is selected at opends_mem_alloc by
+ * mem_kind, and ordinal is the index within it: the GPU for GPU memory,
+ * the NUMA node for CPU memory. The buffer is released with opends_free.
+ *
+ * Errors:
+ * - OPENDS_INVALID_VALUE: mem_kind or ordinal is malformed.
+ * - OPENDS_MEMORY_TYPE_INVALID: the backend does not serve the memory
+ *   kind.
+ * - OPENDS_DEVICE_NOT_FOUND: the GPU or NUMA node is not one the driver
+ *   serves.
+ * - OPENDS_INTERNAL_ERROR: that memory is exhausted.
  */
-OPENDS_API void *opends_alloc(size_t size);
+enum opends_mem_kind {
+	OPENDS_MEM_GPU = 0, /* a GPU's memory */
+	OPENDS_MEM_CPU = 1, /* CPU memory the storage device can DMA to */
+};
+
+OPENDS_API opends_error_t opends_mem_alloc(size_t size,
+                                           enum opends_mem_kind mem_kind,
+                                           int ordinal, void **out);
 OPENDS_API void opends_free(void *buf);
 
 /*
@@ -206,6 +226,14 @@ OPENDS_API void opends_free(void *buf);
  * chunks the range falls in (2 MiB on NVIDIA GPUs), so any base and
  * size work and buffers in one chunk share its mapping; I/O outside
  * the registered range is refused with OPENDS_MEMORY_NOT_REGISTERED.
+ *
+ * With CPU workers (OPENDS_AISIO_WORKERS_PER_DRIVE) the aisio backend
+ * also takes a buffer in CPU memory. A driver with GPU and CPU workers
+ * tells the two apart by asking the accelerator, and a driver with
+ * workers for one memory takes every buffer as that memory. It registers
+ * a CPU buffer for the drives as it is, so base and size have to be
+ * multiples of what the drives map (a page, or a hugepage where the
+ * drive is attached without an IOMMU).
  */
 OPENDS_API opends_error_t opends_buf_register(const void *buf_base, size_t size,
                                               int flags);
@@ -272,7 +300,11 @@ OPENDS_API ssize_t opends_sync_write(opends_handle_t fh, const void *buf_base,
  * and for a write of more than 64 write buffers, a kernel on the stream
  * reads the values when the stream reaches the write.
  *
- * Backend limits (aisio): at most 8192 streams may be registered at
+ * Backend limits (aisio): the stream calls take GPU buffers only.
+ * opends_stream_read and opends_stream_write return
+ * OPENDS_MEMORY_TYPE_INVALID for a buffer in CPU memory, and
+ * opends_stream_register returns OPENDS_IO_NOT_SUPPORTED when the driver
+ * has no GPU workers. At most 8192 streams may be registered at
  * once; opends_stream_register returns OPENDS_INTERNAL_ERROR past that.
  * Each I/O worker holds at most 1024 operations in flight; a full queue
  * applies back-pressure rather than failing. A stream write that the backend

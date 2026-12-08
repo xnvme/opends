@@ -109,6 +109,7 @@ steps:
     run: |
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=1,cpu0=2' \
         '{{ config.test.build_dir }}/test_sync_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin' \
           '/dev/xnvme/{{ config.test.nvme_bdf }}'
@@ -124,12 +125,22 @@ steps:
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin' \
           '/dev/xnvme/{{ config.test.nvme_bdf }}'
 
+  - name: test_sync_read_host_aisio
+    run: |
+      # No GPU workers: the driver serves CPU memory only, and the test
+      # creates no CUDA context.
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=0,cpu0=2' \
+        '{{ config.test.build_dir }}/test_sync_read_host_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
+
   - name: test_mt_read_aisio
     run: |
       # Two workers, so the reads of several threads spread over them.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2' \
         '{{ config.test.build_dir }}/test_mt_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
 
@@ -139,7 +150,7 @@ steps:
       # and serialized allocator paths.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2,cpu0=2' \
         '{{ config.test.build_dir }}/test_async_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
 
@@ -149,7 +160,7 @@ steps:
       # ever napping. Each one holds a CPU until the driver closes.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2,cpu0=2' \
         OPENDS_AISIO_IDLE_SPIN=busy \
         '{{ config.test.build_dir }}/test_async_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
@@ -160,7 +171,7 @@ steps:
       # backend.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2' \
         '{{ config.test.build_dir }}/test_batch_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
 
@@ -179,7 +190,7 @@ steps:
       # Two workers, so the concurrent reads ask for the drive from both.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2' \
         '{{ config.test.build_dir }}/test_coherency_aisio' \
           '{{ config.test.mount_point }}/opends_tests/coherency_large.bin'
 
@@ -195,7 +206,7 @@ steps:
       # Two workers, so reads of both hold the lease at once.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2' \
         '{{ config.test.build_dir }}/test_lease_aisio' \
           '{{ config.test.mount_point }}/opends_tests'
 
@@ -204,7 +215,7 @@ steps:
       # Two workers, so the ops of one stream spread over them.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2,cpu0=2' \
         '{{ config.test.build_dir }}/test_stream_read_aisio' \
           '{{ config.test.mount_point }}/opends_tests/sync_read_pattern.bin'
 
@@ -220,7 +231,16 @@ steps:
     run: |
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=1,cpu0=2' \
         '{{ config.test.build_dir }}/test_sync_write_aisio' \
+          '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
+
+  - name: test_sync_write_host_aisio
+    run: |
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=0,cpu0=2' \
+        '{{ config.test.build_dir }}/test_sync_write_host_aisio' \
           '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
 
   - name: test_stream_write_aisio
@@ -228,7 +248,7 @@ steps:
       # Two workers, so the ops of one stream spread over them.
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
         OPENDS_HOMI_MNT='{{ config.test.mount_point }}' \
-        OPENDS_AISIO_IO_THREADS=2 \
+        OPENDS_AISIO_WORKERS_PER_DRIVE='gpu0=2' \
         '{{ config.test.build_dir }}/test_stream_write_aisio' \
           '{{ config.test.mount_point }}/opends_tests/write_scratch.bin'
 

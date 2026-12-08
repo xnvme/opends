@@ -62,7 +62,7 @@ fresh Ubuntu installation.
   the files to read.
 - The two kernel modules of [uPCIe](https://github.com/safl/upcie), from its
   `upcie-experimental-dkms` package in the version of the uPCIe that the
-  pinned xNVMe builds, 0.10.4. `dmabuf_import` resolves the DMA addresses of
+  pinned xNVMe builds, 0.12.1. `dmabuf_import` resolves the DMA addresses of
   GPU memory, and `iommu_map_pa` maps GPU memory for a drive behind the
   IOMMU.
 - One of the two ways to attach the drive:
@@ -77,12 +77,12 @@ fresh Ubuntu installation.
 
 ### Build
 
-xNVMe (v0.8.0), xal (v0.5.0) and OpenDS:
+xNVMe (2b33902f, on its main past v0.8.1), xal (v0.5.0) and OpenDS:
 
 ```sh
 git clone https://github.com/xnvme/xnvme
 cd xnvme
-git checkout v0.8.0
+git checkout 2b33902fdf19bbf1fa83ef77c60ef0bf8833d83b
 git submodule update --init --recursive
 meson setup build
 meson compile -C build
@@ -165,6 +165,11 @@ export OPENDS_HOMI_MNT=$MNT
 build/sync_read_example $MNT/<file>
 ```
 
+With several drives, name them all to `xnvme homi serve`, start one
+`xnvme qublk serve` and mount one file system for each, and list the mounts
+in `OPENDS_HOMI_MNT` in the order `xnvme homi status --homi-id 1` prints the
+drives.
+
 Stop the two in reverse order, and give the drive back to the kernel:
 
 ```sh
@@ -194,38 +199,87 @@ or the one `HOMI_NVME_DRIVER` names.
   `nvme` driver in the read data path). Based on
   [AiSIO](https://github.com/xnvme/aisio). A homi server (an xNVMe tool) is
   the primary of an xNVMe multi-process group and holds the userspace NVMe
-  controller up. The driver joins that group as a secondary and allocates its
-  own I/O queues. File extents come from xal, which maps a registered file
-  under a lease, on the file system mounted from the qublk-exported block
-  device. Reads are P2P DMA, and so are writes inside the file's written
-  extents; see Reads, writes and the lease below. A handle can also be the
-  drive itself (raw block mode, below), with reads and writes as P2P DMA at
-  namespace offsets. Requires xNVMe, xal, and the CUDA toolkit.
+  controllers up. The driver joins that group as a secondary and allocates its
+  own I/O queues. The driver takes its device set from the group's runtime:
+  every device the server holds gets its own queues and I/O threads. File
+  extents come from xal, which maps a registered file under a lease, on the
+  file system mounted from the qublk-exported block device, and the mount
+  that holds a file binds it to its device. Reads are P2P DMA, and so are
+  writes inside the file's written extents; see Reads, writes and the lease
+  below. A handle can also be a drive itself (raw block mode, below), with
+  reads and writes as P2P DMA at namespace offsets. Requires xNVMe, xal, and
+  the CUDA toolkit.
 
 ## OpenDS AiSIO configuration
 
 The AiSIO backend reads its configuration from environment variables at
 `opends_driver_open`. Values that are out of range, or not a number, fail
-the open.
+the open. The devices are not configured here: the driver takes them from
+the multi-process runtime the homi server created, so the homi command line
+is the only place they are named.
 
-- `OPENDS_HOMI_MNT`: Mountpoint of the filesystem on the device the homi
-  group holds. The driver maps a registered file there, under a lease on the
-  registered descriptor, and reads no index. No default; the open fails
-  without it, except in raw block mode, where the registration of a file
-  fails instead.
-- `OPENDS_AISIO_IO_THREADS`: Number of internal IO worker threads. Default 1.
-  Driver open creates one NVMe queue per worker.
+- `OPENDS_HOMI_MNT`: Mountpoints of the filesystems on the devices the homi
+  group holds, a comma-separated list paired with the runtime's device order,
+  which `xnvme homi status` prints. The driver maps a registered file there,
+  under a lease on the registered descriptor, and reads no index. The mount
+  that holds a file binds it to its device. There is no default, and the open
+  fails without it, except in raw block mode, where the registration of a
+  file fails instead. In raw block mode an entry may also be empty, for a
+  device with no filesystem.
+- `OPENDS_AISIO_WORKERS_PER_DRIVE`: The I/O worker threads each drive runs,
+  one count per memory. Each worker owns one NVMe queue on its drive.
+
+  ```
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=1          # the default
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=4,cpu0=1
+  OPENDS_AISIO_WORKERS_PER_DRIVE=gpu0=0,cpu0=2   # CPU memory only
+  ```
+
+  `gpu0` is CUDA device 0, the ordinal the process sees, and `cpu0` is
+  CPU memory on NUMA node 0, the only node served for now. The second
+  line runs four workers per drive for GPU buffers and one for CPU
+  buffers, so four drives are twenty threads and twenty queues. `gpu`
+  alone names the GPU of the context that is current at open, for
+  launchers that share one environment across ranks. Any other ordinal
+  fails the open until multi-GPU is supported. A dual-port drive is two
+  controllers to the group and gets the workers twice.
+
+  A count is 0 to 16, and 0 gives a memory no workers. A row has to name
+  the GPU, so `cpu0=2` alone fails the open, and it has to give some
+  memory a worker. CPU memory is served only when `cpu0` has a count
+  above 0. With `gpu0=0` the driver serves CPU memory only: it opens no
+  GPU handle on the drives, makes no accelerator call and needs no CUDA
+  context. The ordinal of a GPU with no workers is not checked.
+
+  A buffer in CPU memory comes from `opends_mem_alloc` with
+  `OPENDS_MEM_CPU`, out of the hugepage heap the homi server shares
+  (`--host-heap-size`), or it is the caller's own, registered with
+  `opends_buf_register`. A driver that serves both memories asks the
+  accelerator whether a registered buffer is GPU memory. A driver that
+  serves one takes every buffer as that memory. The drives map the
+  caller's memory as it is: a drive behind an IOMMU takes whole pages,
+  and a drive on `uio_pci_generic` takes hugepages of the heap's size
+  only. Reads and raw writes go by DMA as with GPU memory. A write to a
+  file from CPU memory goes through the file system, also where one from
+  GPU memory goes by DMA, and without the staging a GPU source needs: in
+  place when the buffer address, the offset and the size are multiples of
+  4096 bytes, and through a copy otherwise. The stream calls
+  take GPU buffers only. `opends_stream_read` and `opends_stream_write`
+  return `OPENDS_MEMORY_TYPE_INVALID` for a buffer in CPU memory, and
+  `opends_stream_register` returns `OPENDS_IO_NOT_SUPPORTED` on a driver
+  without GPU workers.
 - `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 256. Above
   depth 1, a read of several commands that does not start where the last
-  read ended waits until the reads before it are off the drive, so such
-  reads go one at a time whatever the depth and the number of workers. A
-  read issued after one that waits goes after it, whatever its size, and a
-  stream read that waits keeps its stream waiting. At depth 1 no read waits.
+  read on its drive ended waits until the reads before it are off that
+  drive, so such reads go one at a time on a drive, whatever the depth and
+  the number of workers. A read issued after one that waits on the same
+  drive goes after it, whatever its size, and a stream read that waits keeps
+  its stream waiting. At depth 1 no read waits.
 - `OPENDS_AISIO_CPU_MASK`: Hex mask of CPUs for the workers (e.g. `0xf0`).
   Each worker gets a one-CPU affinity via `pthread_attr_setaffinity_np(3)`:
   worker i takes set bit i mod popcount, so a mask with fewer bits than
-  `OPENDS_AISIO_IO_THREADS` pins more than one worker to a CPU. Unset or `0`
-  leaves placement to the scheduler.
+  there are workers pins more than one worker to a CPU. Unset or `0` leaves
+  placement to the scheduler.
 - `OPENDS_AISIO_IDLE_SPIN`: How long an idle IO worker keeps yielding after
   its last activity before it naps, in microseconds. Default 200. `0` naps at
   once. `busy` never yields or naps: the worker polls flat out and holds a CPU
@@ -235,9 +289,8 @@ the open.
   `OPENDS_INVALID_VALUE`, and the stream path stops enqueueing the bounce
   kernel.
 - `OPENDS_AISIO_HOMI_ID`: xNVMe multi-process group to join. Default 1, which
-  the test tasks also pass to homi, so both sides agree. The driver asks the
-  homi server of this group for its device, and the group must hold exactly
-  one.
+  the test tasks also pass to homi, so both sides agree. The driver takes
+  every device the group holds.
 - `OPENDS_AISIO_HOST_HEAP_MB`: Host DMA heap for this process, holding its own
   queue rings and PRP lists. Default 256. The heap comes out of the hugepages
   every process in the group shares, so xNVMe's 1 GiB default is too large.
@@ -342,14 +395,14 @@ range when it has landed.
 ### Raw block mode
 
 With `OPENDS_AISIO_RAW_BLOCK=1`, `opends_handle_register` accepts a character
-device that answers for the controller, such as the one homi serves
+device that answers for a controller of the group, such as the one homi serves
 (`/dev/xnvme/<bdf>`), opened without `O_DIRECT`. On such a handle
 `file_offset` is the byte offset on the namespace: `file_offset / lba_size` is
 the LBA, with no filesystem or extent lookup in the path. All I/O families
 work: sync, async, stream and batch.
 
 In this mode `opends_driver_open` does not need `OPENDS_HOMI_MNT`: the driver
-opens xal on the mount when the first regular file is registered. A failure
+opens xal on the mounts when the first regular file is registered. A failure
 there is final until the driver is closed and opened again.
 
 A raw handle needs no extents, so the stack for raw block mode is
@@ -367,9 +420,10 @@ and lays it out itself. `test_raw_block_aisio` runs that way in the test suite.
 - I/O that breaks these rules fails with `OPENDS_INVALID_VALUE`, I/O against
   the access mode of the fd with `OPENDS_INVALID_FILE_OPEN_FLAG`. A refused
   write writes nothing.
-- Only a character device that answers for the controller this driver opened
-  is accepted, told by its serial number. homi serves one when xNVMe is built
-  with CUSE, the `cuse` module is loaded and `--no-cuse` is not given.
+- Only a character device that answers for a controller this driver opened
+  is accepted, told by its serial number, and the handle is bound to that
+  device. homi serves one when xNVMe is built with CUSE, the `cuse` module is
+  loaded and `--no-cuse` is not given.
 - The process must own the drive: do not run qublk or mount a file system on
   a drive used in raw block mode. Raw writes bypass them, and they would not
   see the change.

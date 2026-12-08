@@ -576,7 +576,8 @@ opends_dispatch_write(struct io_worker *w, struct file_op *op)
 		wr->buf_offset = *op->u.stream.buf_offset_p;
 		wr->src = (const uint8_t *)op->buf_base + wr->buf_offset;
 		if (!op->err && wr->size &&
-		    !opends_aisio_range_registered(d, wr->src, wr->size)) {
+		    !opends_aisio_range_registered(d, wr->src, wr->size,
+		                                   w->hdl->kind)) {
 			op->err = OPENDS_MEMORY_NOT_REGISTERED;
 		}
 		if (!op->err) {
@@ -600,7 +601,8 @@ opends_dispatch_write(struct io_worker *w, struct file_op *op)
 			op->err = OPENDS_INVALID_VALUE;
 		}
 	} else if (wr->size) {
-		if (!opends_aisio_range_registered(d, wr->src, wr->size)) {
+		if (!opends_aisio_range_registered(d, wr->src, wr->size,
+		                                   w->hdl->kind)) {
 			op->err = OPENDS_MEMORY_NOT_REGISTERED;
 		} else if (!wr->buf) {
 			wr->buf = opends_write_buf_take(d);
@@ -639,7 +641,7 @@ opends_write_words_setup(struct driver *d, struct io_worker *w, int idx)
 {
 	uint32_t *words = (uint32_t *)d->stream_words_host;
 	size_t base =
-	        MAX_STREAMS + (size_t)d->cfg.n_io_threads +
+	        MAX_STREAMS + (size_t)d->cfg.n_workers +
 	        (size_t)idx * FILE_OP_QUEUE_SIZE * (1 + OPENDS_STAGE_BLOCKS);
 	size_t descs_bytes =
 	        FILE_OP_QUEUE_SIZE * sizeof(struct opends_stage_copy);
@@ -762,14 +764,15 @@ opends_kernel_read_start(struct io_worker *w, struct file_op *op, uint8_t *dst,
 }
 
 int
-opends_kernel_read_setup(struct driver *d, struct io_worker *w)
+opends_kernel_read_setup(struct io_worker *w)
 {
 	struct kernel_read *k = &w->kread;
 	int err;
 
 	/* the same chunk size as on the direct path */
-	k->buf_nbytes = ((size_t)d->mdts_nbytes + OPENDS_DIRECT_ALIGN - 1) &
-	                ~(size_t)(OPENDS_DIRECT_ALIGN - 1);
+	k->buf_nbytes =
+	        ((size_t)w->dev->mdts_nbytes + OPENDS_DIRECT_ALIGN - 1) &
+	        ~(size_t)(OPENDS_DIRECT_ALIGN - 1);
 	err = posix_memalign(&k->buf, OPENDS_DIRECT_ALIGN, k->buf_nbytes);
 	if (err != 0) {
 		k->buf = NULL;
