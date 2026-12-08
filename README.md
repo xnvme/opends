@@ -253,6 +253,15 @@ the open.
   which leaves it at the xNVMe default.
 - `OPENDS_AISIO_RAW_BLOCK`: `1` turns raw block mode on (below). Default off,
   which changes nothing for a process that uses files only.
+- `OPENDS_AISIO_LAYOUT_LEASE`: `1` makes the lease on a registered file a
+  layout lease (below). Default off. Experimental.
+- `OPENDS_AISIO_LAYOUT_COMMIT_EVERY`: Under a layout lease, how many writes
+  to new blocks go between two commits (below). Default 1, a commit at every
+  such write. `0` keeps every commit until a read through the driver, a
+  break of the lease or the deregistration. Experimental.
+- `OPENDS_AISIO_LAYOUT_AHEAD_MB`: Under a layout lease, how much a write at
+  the end of a file asks the file system for, in MiB, when that is more than
+  the write (below). Default 0, the write only. Experimental.
 - `OPENDS_AISIO_WRITE_BUF_MB`: Size of one pinned host buffer a write is staged
   through, in MiB. Default 16. A larger write goes through its buffer in
   rounds.
@@ -346,6 +355,69 @@ preallocated with `fallocate`, which the filesystem reads as zeros, and blocks
 shared by reflink take the kernel path, which converts or unshares them. A DMA
 write leaves the file's timestamps alone and drops the cached pages of its
 range when it has landed.
+
+### Layout leases (experimental)
+
+With `OPENDS_AISIO_LAYOUT_LEASE=1` the driver works as a pNFS block server
+does for a client that reads the blocks on the device itself. It takes a
+layout lease on a registered file, and it asks the file system for the map
+with the call such a server uses, not with FIEMAP. XFS breaks the lease where
+the blocks of the file may change: at a write, a truncate, an `fallocate` or
+a reflink through the kernel. An `open()` breaks nothing. The map call locks
+other I/O out and waits for the I/O in flight before it reads the map, which
+a writer that has the file open makes necessary. No kernel gives user space
+either call, so xal makes both through its `layout_lease` kernel module,
+which `tasks/steps/layout_lease_load.sh` builds from the xal checkout and
+loads. The driver fails to open without the module. What the lease covers is
+in `experimental/layout_lease/README.md` of xal.
+
+Against the lease above:
+
+- A file is registered whoever has it open, and through a descriptor open for
+  writing too. The other two registration rules stay.
+- A file that shares blocks with another, as a reflink copy does, is not
+  registered: XFS gives no map of it. The registration fails with
+  `OPENDS_FS_SETUP_ERROR`.
+- Another process waits at its write, not at its open, until the reads in
+  flight are done.
+- A read does not end with a FIEMAP. The map holds until the lease is
+  broken, so the driver does not map the file again after a read.
+- A write by DMA keeps the lease, also where the file has no data blocks.
+  For whole file system blocks at the end of the file, in a hole or in
+  preallocated blocks, the driver asks the file system for the blocks with
+  the map call, writes them by DMA and commits them, as a pNFS client does.
+  The commit makes the blocks the file's data, makes the file reach the end
+  of the write and sets its time stamps. The reads in flight finish on the
+  map from before it, and the next read or write maps the file again under
+  the same lease. Both calls wait for the file system's log, so such a write
+  costs more than a write in place, which makes neither.
+- Both calls can be taken off the path of such a write. With
+  `OPENDS_AISIO_LAYOUT_AHEAD_MB` a write at the end of the file asks for the
+  blocks of the writes that follow, and those make no call for their blocks.
+  The blocks that no write fills stay with the file, past its end, until it
+  is truncated. With `OPENDS_AISIO_LAYOUT_COMMIT_EVERY` the commit of a write
+  is kept and made later, with the commits of the writes next to it. Until
+  its commit a write does not show through the kernel: the file has not
+  grown, and its blocks read as zeros. The driver commits before a read
+  through the same handle. xal commits before it gives the lease up, so
+  before a write through the kernel goes on, and at the deregistration. A
+  process that ends without deregistering loses the writes whose commit was
+  kept.
+- A write that the kernel carries breaks the driver's own lease. The driver
+  lets the reads and the writes by DMA in flight on that file finish first
+  and holds new ones back until the write is done, and the next read or write
+  takes a new lease and a new map of the file. The kernel carries the writes
+  it carries under the lease above for a reason other than their blocks: a
+  range off the LBA grid, a source off a 4-byte boundary, a stream write
+  without the flags, a descriptor with `O_APPEND` or `O_DSYNC` or open for
+  writing only. It also carries a write that needs blocks and does not cover
+  whole file system blocks, since a commit takes whole blocks and nothing
+  zeros the rest of one, and a write that starts past the end of a file that
+  ends inside a block, since nothing zeros from that end to the end of its
+  block.
+- The kernel has to be built with `CONFIG_EXPORTFS_BLOCK_OPS`, as Ubuntu's
+  is. Without it XFS breaks the lease at a reflink only and has no map call,
+  and the module hands no lease out.
 
 ### Raw block mode
 
