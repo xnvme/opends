@@ -202,5 +202,15 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.called(), [])
 
 
+class MountEnv(unittest.TestCase):
+    def test_the_mount_of_each_drive_is_in_the_drive_s_variable(self):
+        out = subprocess.run(
+            [REPO / "tasks/steps/homi_mnt_env.sh", "/mnt/a,/mnt/b,", "env"],
+            env={"PATH": os.environ["PATH"]}, capture_output=True, text=True,
+            check=True).stdout.splitlines()
+        self.assertEqual(sorted(x for x in out if x.startswith("OPENDS_HOMI_MNT")),
+                         ["OPENDS_HOMI_MNT=/mnt/a", "OPENDS_HOMI_MNT_1=/mnt/b"])
+
+
 if __name__ == "__main__":
     unittest.main()
