@@ -3,6 +3,10 @@ repo_path = "/root/src/OpenDS"
 build_dir = "/root/build/opends-build"
 nvme_bdf = "CHANGE_ME" # "0000:01:00.0"
 mount_point = "CHANGE_ME" # "/mnt/datasets"
+# More drives, each with an XFS of its own, and where to mount them.
+# Comma-separated, in the same order.
+# more_nvme_bdfs = "0000:02:00.0"
+# more_mount_points = "/mnt/datasets1"
 
 [deps]
 # The setup tasks delete and clone each dependency checkout under src_root.

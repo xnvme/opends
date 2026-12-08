@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from itertools import zip_longest
 from pathlib import Path
 
 from _helpers import ROOT, fail, ok
@@ -73,8 +74,18 @@ echo "stack=$(pgrep -d, -x 'homid|xnvme-homi|xnvme-qublk')"
 """ % {"tools": " ".join(TOOLS), "modules": " ".join(MODULES)}
 
 
+def drives(test):
+    """The drives of a test config as (bdf, mount): nvme_bdf, then more_nvme_bdfs."""
+    t = test["test"]
+    more = zip_longest(filter(None, t.get("more_nvme_bdfs", "").split(",")),
+                       filter(None, t.get("more_mount_points", "").split(",")),
+                       fillvalue="")
+    return [(t["nvme_bdf"], t["mount_point"]), *more]
+
+
 def judge(facts, test, run_cmd=""):
-    """The findings as (level, text), level one of "fail", "warn", "ok"."""
+    """The findings as (level, text), level one of "fail", "warn", "ok". facts
+    has the facts of the machine as asked for each drive, in the order of drives()."""
     out = []
 
     def need(met, text, found="", level="fail"):
@@ -83,16 +94,10 @@ def judge(facts, test, run_cmd=""):
                    (level, text + (f" ({found})" if found else "")))
         return met
 
-    bdf = test["test"]["nvme_bdf"]
-    mount = test["test"]["mount_point"]
-    for t in TOOLS:
-        need(facts.get(f"tool_{t}") == "1", f"{t} on the PATH of the login"
-             + (", or in /usr/local/cuda/bin" if t == "nvcc" else ""))
-    need(facts.get("liburing") == "1", "liburing, found by pkg-config")
-    need(int(facts.get("gpus") or 0) > 0, "a GPU that nvidia-smi lists")
-
-    if need(facts.get("drive_class") == NVME_CLASS,
-            f"nvme_bdf {bdf} is an NVMe function"):
+    def drive(facts, bdf, mount):
+        """What a job needs of one drive before it takes it from its driver."""
+        if not need(facts.get("drive_class") == NVME_CLASS, f"{bdf} is an NVMe function"):
+            return
         driver = facts.get("drive_driver") or "nothing"
         kernel = driver == "nvme"
         if need(kernel or driver in USER_DRIVERS,
@@ -113,23 +118,37 @@ def judge(facts, test, run_cmd=""):
         attach = driver if driver in USER_DRIVERS else (
             "vfio-pci" if facts.get("iommu") in ("DMA", "DMA-FQ") else "uio_pci_generic")
         need(facts.get(f"module_{attach}") == "1",
-             f"the module {attach}, which the drive attaches through here")
+             f"the module {attach}, which {bdf} attaches through here")
         if attach == "vfio-pci":
             need(facts.get("module_iommu_map_pa") == "1",
                  "the uPCIe module iommu_map_pa, for a drive behind the IOMMU")
-    need(facts.get("module_dmabuf_import") == "1", "the uPCIe module dmabuf_import")
-    need(facts.get("module_ublk_drv") == "1", "the module ublk_drv")
-    pages = int(facts.get("hugepages") or 0)
-    need(facts.get("hugepage_kb") == "2048" and pages >= HUGEPAGES,
+
+    pairs = drives(test)
+    mount = pairs[0][1]
+    machine = facts[0]
+    for t in TOOLS:
+        need(machine.get(f"tool_{t}") == "1", f"{t} on the PATH of the login"
+             + (", or in /usr/local/cuda/bin" if t == "nvcc" else ""))
+    need(machine.get("liburing") == "1", "liburing, found by pkg-config")
+    need(int(machine.get("gpus") or 0) > 0, "a GPU that nvidia-smi lists")
+
+    if len(pairs) > 1:
+        need(all(b and m for b, m in pairs), "a mount point for each drive of more_nvme_bdfs")
+    for (bdf, at), found in zip(pairs, facts):
+        drive(found, bdf, at)
+    need(machine.get("module_dmabuf_import") == "1", "the uPCIe module dmabuf_import")
+    need(machine.get("module_ublk_drv") == "1", "the module ublk_drv")
+    pages = int(machine.get("hugepages") or 0)
+    need(machine.get("hugepage_kb") == "2048" and pages >= HUGEPAGES,
          f"{HUGEPAGES} hugepages of 2 MiB", f"there are {pages}")
-    need(not facts.get("stack"), "no HOMI stack running", f"pid {facts.get('stack')}")
+    need(not machine.get("stack"), "no HOMI stack running", f"pid {machine.get('stack')}")
 
     if "--suite cufile" in run_cmd:
-        need(facts.get("module_nvidia-fs") == "1",
+        need(machine.get("module_nvidia-fs") == "1",
              "the module nvidia-fs, without which cuFile runs in compat mode",
              level="warn")
-    if facts.get("mounted") == "1":
-        missing = [d for d in BENCH_DATASETS if d not in facts.get("datasets", "").split()]
+    if machine.get("mounted") == "1":
+        missing = [d for d in BENCH_DATASETS if d not in machine.get("datasets", "").split()]
         need(not missing, f"the bench datasets under {mount}",
              f"missing: {', '.join(missing)}", level="warn")
     else:
@@ -141,7 +160,8 @@ def judge(facts, test, run_cmd=""):
 
 
 def gather(test, transport):
-    """The facts of the target, or the findings that say why there are none."""
+    """The facts of the target for each drive, or the findings that say why there
+    are none."""
     ssh = transport["cijoe"]["transport"]["ssh"]
     target = f"{ssh['username']}@{ssh['hostname']}"
     key = str(Path(ssh["key_filename"]).expanduser())
@@ -156,14 +176,16 @@ def gather(test, transport):
         findings.append(("ok" if rc == 0 else "fail", f"a login to {target} {how}"))
     if any(level == "fail" for level, _ in findings[2:]):
         return None, findings
-    r = subprocess.run(
-        [*SSH, target, "bash", "-s", "--", shlex.quote(test["test"]["nvme_bdf"]),
-         shlex.quote(test["test"]["mount_point"])],
-        input=FACTS, capture_output=True, text=True)
-    if r.returncode:
-        findings.append(("fail", f"the facts of {target}: {r.stderr.strip()}"))
-        return None, findings
-    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line), findings
+    facts = []
+    for bdf, mount in drives(test):
+        r = subprocess.run(
+            [*SSH, target, "bash", "-s", "--", shlex.quote(bdf), shlex.quote(mount)],
+            input=FACTS, capture_output=True, text=True)
+        if r.returncode:
+            findings.append(("fail", f"the facts of {target}: {r.stderr.strip()}"))
+            return None, findings
+        facts.append(dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line))
+    return facts, findings
 
 
 def report(config_dir=ROOT / "configs", run_cmd=""):
