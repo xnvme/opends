@@ -217,6 +217,7 @@ aisio_tests = [
   'stream_write',
   'p2p_write',
   'raw_block',
+  'multi_device',
 ]
 
 if aisio_test_enabled
