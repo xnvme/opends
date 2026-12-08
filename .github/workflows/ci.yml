@@ -38,6 +38,7 @@ jobs:
           mkdir -p build/testdir
           ./build/test_sync_read_prep build/testdir/sync_read_pattern.bin
           ./build/test_sync_read_ref build/testdir/sync_read_pattern.bin
+          ./build/test_aisio_config
       - name: Run python binding tests
         run: python3 -m pytest tests
         working-directory: python
