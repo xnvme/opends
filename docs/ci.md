@@ -95,7 +95,16 @@ to some knob values.
 address, a key that logs in to root there and `fail_fast` as the example
 has it, and a `test.toml` with the machine's `nvme_bdf` and `mount_point`.
 A machine with more drives to test on lists them in `more_nvme_bdfs` and
-`more_mount_points`, as `configs/test.toml.example` shows.
+`more_mount_points`, as `configs/test.toml.example` shows. The test on
+several drives then runs, and without them its steps do nothing:
+
+```sh
+scripts/cijoe_job.py <host> test-full \
+  "scripts/run_tests.py --backend aisio --test multi_device"
+```
+
+Alone it runs on a machine whose drives never go to the kernel driver,
+which the rest of `test-full` needs.
 
 The run keeps nothing on the machine, so that it measures the commit and
 its pins and nothing a run before it left. Every path of the job is in

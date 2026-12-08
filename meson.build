@@ -218,6 +218,7 @@ aisio_tests = [
   'p2p_write',
   'mount_check',
   'raw_block',
+  'multi_device',
 ]
 
 if aisio_test_enabled
