@@ -62,7 +62,7 @@ fresh Ubuntu installation.
   the files to read.
 - The two kernel modules of [uPCIe](https://github.com/safl/upcie), from its
   `upcie-experimental-dkms` package in the version of the uPCIe that the
-  pinned xNVMe builds, 0.10.4. `dmabuf_import` resolves the DMA addresses of
+  pinned xNVMe builds, 0.12.1. `dmabuf_import` resolves the DMA addresses of
   GPU memory, and `iommu_map_pa` maps GPU memory for a drive behind the
   IOMMU.
 - One of the two ways to attach the drive:
@@ -77,12 +77,12 @@ fresh Ubuntu installation.
 
 ### Build
 
-xNVMe (v0.8.0), xal (v0.5.0) and OpenDS:
+xNVMe (v0.8.1), xal (v0.5.0) and OpenDS:
 
 ```sh
 git clone https://github.com/xnvme/xnvme
 cd xnvme
-git checkout v0.8.0
+git checkout v0.8.1
 git submodule update --init --recursive
 meson setup build
 meson compile -C build

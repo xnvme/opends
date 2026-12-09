@@ -2,7 +2,7 @@
 
 [xnvme.repository]
 remote = "https://github.com/xnvme/xnvme"
-ref = "v0.8.0"
+ref = "v0.8.1"
 
 [xal.repository]
 remote = "https://github.com/xnvme/xal"
@@ -10,4 +10,4 @@ ref = "v0.5.0"
 
 [fil.repository]
 remote = "https://github.com/xnvme/fil"
-ref = "v0.6.0"
+ref = "v0.8.0"
