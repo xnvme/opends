@@ -4,11 +4,13 @@
  *
  * Reads go straight from an NVMe device into GPU memory via xNVMe's upcie-cuda
  * backend (PCIe P2P DMA). The HOMI server ("xnvme homi serve") is the
- * primary of an xNVMe multi-process group and holds the controller up. This
- * driver joins the same group as a secondary and allocates its own I/O
- * queues. A registered file's extents come from xal, which maps the file
- * under a lease held on the registered descriptor. They are in byte units,
- * and this driver converts to LBAs with its own device geometry.
+ * primary of an xNVMe multi-process group and holds the controllers up. This
+ * driver joins the same group as a secondary, takes its device set from the
+ * group's runtime, and allocates its own I/O queues. A registered file's
+ * extents come from xal, which maps the file under a lease held on the
+ * registered descriptor, through the handle of the device whose mount holds
+ * the file. They are in byte units, and this driver converts to LBAs with
+ * its own device geometry.
  *
  * Requires: libxnvme and the CUDA toolkit. The NVMe kernel driver must be
  * unbound from the target device before opends_driver_open runs.
@@ -54,6 +56,36 @@ cpu_relax(void)
 #elif defined(__aarch64__)
 	__asm__ __volatile__("yield");
 #endif
+}
+
+/* A registration is for the device it is made through, so a range goes
+ * through every device that can read into it. */
+static int
+devices_buf_register(struct driver *d, void *base, size_t nbytes)
+{
+	int err = 0;
+	int n;
+
+	for (n = 0; n < d->n_devices; n++) {
+		err = xnvme_buf_register(d->devices[n].xdev, base, nbytes);
+		if (err < 0) {
+			break;
+		}
+	}
+	if (err < 0) {
+		while (n-- > 0) {
+			xnvme_buf_unregister(d->devices[n].xdev, base);
+		}
+	}
+	return err;
+}
+
+static void
+devices_buf_unregister(struct driver *d, void *base)
+{
+	for (int i = 0; i < d->n_devices; i++) {
+		xnvme_buf_unregister(d->devices[i].xdev, base);
+	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -186,7 +218,7 @@ struct run_gap {
 	size_t nbytes;
 };
 
-/* Map the chunks of [lo, hi) no run covers yet, one xnvme_buf_register per gap,
+/* Map the chunks of [lo, hi) no run covers yet, one registration per gap,
  * and reference every run the range touches. A gap never overlaps a live
  * mapping, which is what xnvme's registry refuses. Returns 0 or a negative
  * errno. */
@@ -229,8 +261,8 @@ runs_acquire(struct driver *d, uintptr_t lo, uintptr_t hi)
 	}
 
 	for (mapped = 0; mapped < ngaps; mapped++) {
-		err = xnvme_buf_register(d->xdev, (void *)gaps[mapped].base,
-		                         gaps[mapped].nbytes);
+		err = devices_buf_register(d, (void *)gaps[mapped].base,
+		                           gaps[mapped].nbytes);
 		if (err < 0) {
 			fprintf(stderr,
 			        "opends_buf_register: "
@@ -242,7 +274,7 @@ runs_acquire(struct driver *d, uintptr_t lo, uintptr_t hi)
 	}
 	if (err < 0) {
 		for (int i = 0; i < mapped; i++)
-			xnvme_buf_unregister(d->xdev, (void *)gaps[i].base);
+			devices_buf_unregister(d, (void *)gaps[i].base);
 		free(gaps);
 		return err;
 	}
@@ -266,7 +298,7 @@ runs_release(struct driver *d, uintptr_t lo, uintptr_t hi)
 			i++;
 			continue;
 		}
-		xnvme_buf_unregister(d->xdev, (void *)d->runs[i].base);
+		devices_buf_unregister(d, (void *)d->runs[i].base);
 		run_remove(d, i);
 	}
 }
@@ -275,7 +307,7 @@ static void
 runs_clear(struct driver *d)
 {
 	for (int i = 0; i < d->run_count; i++)
-		xnvme_buf_unregister(d->xdev, (void *)d->runs[i].base);
+		devices_buf_unregister(d, (void *)d->runs[i].base);
 	d->run_count = 0;
 }
 
@@ -293,8 +325,9 @@ buf_chunks(const struct driver *d, const void *base, size_t size, uintptr_t *lo,
 static void *
 buf_alloc_locked(struct driver *d, size_t nbytes)
 {
+	/* the heap is the process's: any device does for an alloc or a free */
 	pthread_mutex_lock(&d->alloc_lock);
-	void *p = xnvme_buf_alloc(d->xdev, nbytes);
+	void *p = xnvme_buf_alloc(d->devices[0].xdev, nbytes);
 	pthread_mutex_unlock(&d->alloc_lock);
 	return p;
 }
@@ -303,7 +336,7 @@ static void
 buf_free_locked(struct driver *d, void *p)
 {
 	pthread_mutex_lock(&d->alloc_lock);
-	xnvme_buf_free(d->xdev, p);
+	xnvme_buf_free(d->devices[0].xdev, p);
 	pthread_mutex_unlock(&d->alloc_lock);
 }
 
@@ -342,8 +375,9 @@ stream_bounce_alloc(struct opends_stream *s, struct driver *d)
 	memset(desc_host, 0, sizeof(struct opends_bounce_copy));
 
 	/* One slot suffices: at most one bounce per op, and the per-stream gate
-	 * serialises ops. */
-	void *buf = buf_alloc_locked(d, d->lba_size);
+	 * serialises ops. A stream is not bound to a device, so the slot takes
+	 * the largest lba_size in the set. */
+	void *buf = buf_alloc_locked(d, d->max_lba_size);
 	if (!buf) {
 		opends_accel->host_free(desc_host);
 		return -1;
@@ -376,9 +410,10 @@ stream_bounce_free(struct opends_stream *s, struct driver *d)
  * LBA size, so convert with our own geometry. -EAGAIN: the old map is being
  * recalled, try again later. */
 static int
-lease_extents(struct driver *d, struct registered_file *h,
-              struct opends_extent **out, uint32_t *out_n)
+lease_extents(struct registered_file *h, struct opends_extent **out,
+              uint32_t *out_n)
 {
+	struct nvme_device *dev = h->dev;
 	struct xal_extents *xe;
 	struct opends_extent *ex;
 	struct stat st;
@@ -391,14 +426,14 @@ lease_extents(struct driver *d, struct registered_file *h,
 	if (h->writable && fstat(h->fd, &st) == 0 &&
 	    (st.st_size != h->size || st.st_ctim.tv_sec != h->ctime.tv_sec ||
 	     st.st_ctim.tv_nsec != h->ctime.tv_nsec)) {
-		rc = xal_extents_acquire(d->xal, h->lease, &xe);
+		rc = xal_extents_acquire(dev->xal, h->lease, &xe);
 		if (rc == 0) {
-			xal_extents_release(d->xal, h->lease);
+			xal_extents_release(dev->xal, h->lease);
 			h->size = st.st_size;
 			h->ctime = st.st_ctim;
 		}
 	}
-	rc = xal_extents_acquire(d->xal, h->lease, &xe);
+	rc = xal_extents_acquire(dev->xal, h->lease, &xe);
 	pthread_mutex_unlock(&h->lock);
 	if (rc < 0) {
 		return rc;
@@ -411,23 +446,23 @@ lease_extents(struct driver *d, struct registered_file *h,
 	}
 	for (uint32_t i = 0; i < xe->count; i++) {
 		struct xal_extent *e =
-		        xal_extent_at(d->xal, xe->extent_idx + i);
+		        xal_extent_at(dev->xal, xe->extent_idx + i);
 		struct xal_extent_converted b = {0};
 
 		if (!e || (e->flag & XAL_EXTENT_NOADDR)) {
 			rc = -ENOENT;
 			goto err;
 		}
-		rc = xal_extent_in_bytes(d->xal, e, &b);
+		rc = xal_extent_in_bytes(dev->xal, e, &b);
 		if (rc < 0) {
 			goto err;
 		}
-		if (b.start_block & (uint64_t)(d->lba_size - 1)) {
+		if (b.start_block & (uint64_t)(dev->lba_size - 1)) {
 			rc = -EIO;
 			goto err;
 		}
 		ex[i].file_offset = b.start_offset;
-		ex[i].slba = b.start_block >> d->lba_shift;
+		ex[i].slba = b.start_block >> dev->lba_shift;
 		ex[i].length = b.size;
 		ex[i].flag = e->flag;
 	}
@@ -437,7 +472,7 @@ lease_extents(struct driver *d, struct registered_file *h,
 
 err:
 	free(ex);
-	xal_extents_release(d->xal, h->lease);
+	xal_extents_release(dev->xal, h->lease);
 	return rc;
 }
 
@@ -446,20 +481,21 @@ err:
  * boundary of a read lands at the same offset modulo 4, so one test covers
  * them all. A read with no whole LBA is bounced whatever its destination. */
 static bool
-needs_kernel_read(const struct driver *d, const uint8_t *dst, size_t size,
-                  uint64_t req_start)
+needs_kernel_read(const struct nvme_device *dev, const uint8_t *dst,
+                  size_t size, uint64_t req_start)
 {
-	uint64_t lba_mask = d->lba_size - 1;
+	uint64_t lba_mask = dev->lba_size - 1;
 	uint64_t first_lba = (req_start + lba_mask) & ~lba_mask;
 	uintptr_t shift = (uintptr_t)dst - req_start;
 
-	if (size < d->lba_size || first_lba + d->lba_size > req_start + size)
+	if (size < dev->lba_size ||
+	    first_lba + dev->lba_size > req_start + size)
 		return false;
 	return (shift & (NVME_PRP_OFFSET_ALIGN - 1)) != 0;
 }
 
 static int
-open_device(struct driver *d)
+open_device(struct driver *d, struct nvme_device *dev)
 {
 	/* Joins the group the HOMI server is primary of. Whoever opens first
 	 * wins the role election, so a homi_id the server does not serve would
@@ -472,42 +508,87 @@ open_device(struct driver *d)
 	opts.host_heap_size = d->cfg.host_heap_nbytes;
 	opts.device_heap_size = d->cfg.device_heap_nbytes;
 
-	d->xdev = xnvme_dev_open(d->dev_uri, &opts);
-	if (!d->xdev) {
+	dev->xdev = xnvme_dev_open(dev->dev_uri, &opts);
+	if (!dev->xdev) {
 		fprintf(stderr,
 		        "aisio open_device: xnvme_dev_open(%s, be=%s, "
 		        "homi_id=%u) failed\n",
-		        d->dev_uri, opts.be, d->cfg.homi_id);
+		        dev->dev_uri, opts.be, d->cfg.homi_id);
 		return -EIO;
 	}
 
-	const struct xnvme_geo *geo = xnvme_dev_get_geo(d->xdev);
-	d->nsid = xnvme_dev_get_nsid(d->xdev);
-	d->lba_size = geo->lba_nbytes ? geo->lba_nbytes : geo->nbytes;
-	d->mdts_nbytes =
+	const struct xnvme_geo *geo = xnvme_dev_get_geo(dev->xdev);
+	dev->nsid = xnvme_dev_get_nsid(dev->xdev);
+	dev->lba_size = geo->lba_nbytes ? geo->lba_nbytes : geo->nbytes;
+	dev->mdts_nbytes =
 	        geo->mdts_nbytes ? geo->mdts_nbytes : DEFAULT_BOUNCE_SIZE;
-	d->ns_nbytes = geo->tbytes;
+	dev->ns_nbytes = geo->tbytes;
 
-	if (d->lba_size == 0) {
+	if (dev->lba_size == 0) {
 		fprintf(stderr,
-		        "aisio open_device: zero geometry from xnvme_dev_open "
-		        "(lba_nbytes=%u nbytes=%u mdts_nbytes=%u); "
-		        "controller likely needs a PCI reset before this "
-		        "open\n",
-		        geo->lba_nbytes, geo->nbytes, geo->mdts_nbytes);
-		xnvme_dev_close(d->xdev);
-		d->xdev = NULL;
+		        "aisio open_device(%s): zero geometry from "
+		        "xnvme_dev_open (lba_nbytes=%u nbytes=%u "
+		        "mdts_nbytes=%u); controller likely needs a PCI reset "
+		        "before this open\n",
+		        dev->dev_uri, geo->lba_nbytes, geo->nbytes,
+		        geo->mdts_nbytes);
+		xnvme_dev_close(dev->xdev);
+		dev->xdev = NULL;
 		return -EIO;
 	}
-	if (d->lba_size & (d->lba_size - 1)) {
+	if (dev->lba_size & (dev->lba_size - 1)) {
 		fprintf(stderr,
-		        "aisio open_device: lba_size=%u is not a power of 2\n",
-		        d->lba_size);
-		xnvme_dev_close(d->xdev);
-		d->xdev = NULL;
+		        "aisio open_device(%s): lba_size=%u is not a power of "
+		        "2\n",
+		        dev->dev_uri, dev->lba_size);
+		xnvme_dev_close(dev->xdev);
+		dev->xdev = NULL;
 		return -EIO;
 	}
-	d->lba_shift = (uint32_t)__builtin_ctz(d->lba_size);
+	dev->lba_shift = (uint32_t)__builtin_ctz(dev->lba_size);
+	pthread_mutex_init(&dev->admit_lock, NULL);
+	dev->waiting_ticket = NO_WAITER;
+
+	return 0;
+}
+
+static void
+close_devices(struct driver *d)
+{
+	for (int i = 0; i < d->n_devices; i++) {
+		if (d->devices[i].xdev) {
+			xnvme_dev_close(d->devices[i].xdev);
+			d->devices[i].xdev = NULL;
+			pthread_mutex_destroy(&d->devices[i].admit_lock);
+		}
+	}
+}
+
+static int
+open_devices(struct driver *d)
+{
+	int err;
+
+	for (int i = 0; i < d->n_devices; i++) {
+		err = open_device(d, &d->devices[i]);
+		if (err < 0) {
+			close_devices(d);
+			return err;
+		}
+	}
+
+	d->max_lba_size = 0;
+	d->min_mdts_nbytes = UINT32_MAX;
+	for (int i = 0; i < d->n_devices; i++) {
+		struct nvme_device *dev = &d->devices[i];
+
+		if (dev->lba_size > d->max_lba_size) {
+			d->max_lba_size = dev->lba_size;
+		}
+		if (dev->mdts_nbytes < d->min_mdts_nbytes) {
+			d->min_mdts_nbytes = dev->mdts_nbytes;
+		}
+	}
 
 	return 0;
 }
@@ -523,7 +604,7 @@ chunk_cb(struct xnvme_cmd_ctx *ctx, void *opaque)
 	if (xnvme_cmd_ctx_cpl_status(ctx)) {
 		op->err = OPENDS_DEVICE_DRIVER_ERROR;
 	} else {
-		uint32_t lba_size = drv->lba_size;
+		uint32_t lba_size = op->h->dev->lba_size;
 		op->bytes_acc += ((uint64_t)ctx->cmd.nvm.nlb + 1) * lba_size;
 	}
 	op->chunks_remaining--;
@@ -531,11 +612,11 @@ chunk_cb(struct xnvme_cmd_ctx *ctx, void *opaque)
 }
 
 static int
-submit_middle(struct driver *d, struct io_cursor *c, struct file_op *op,
+submit_middle(struct nvme_device *dev, struct io_cursor *c, struct file_op *op,
               uint64_t middle_lbas)
 {
-	uint32_t lba_nbytes = d->lba_size;
-	uint64_t max_chunk_lbas = d->mdts_nbytes >> d->lba_shift;
+	uint32_t lba_nbytes = dev->lba_size;
+	uint64_t max_chunk_lbas = dev->mdts_nbytes >> dev->lba_shift;
 	uint64_t lbas_done = 0;
 	while (lbas_done < middle_lbas) {
 		uint64_t chunk_lbas =
@@ -557,9 +638,9 @@ submit_middle(struct driver *d, struct io_cursor *c, struct file_op *op,
 
 		op->chunks_remaining++;
 		int srv = op->is_write
-		                  ? xnvme_nvm_write(ctx, d->nsid, chunk_slba,
+		                  ? xnvme_nvm_write(ctx, dev->nsid, chunk_slba,
 		                                    nlb, buf_chunk, NULL)
-		                  : xnvme_nvm_read(ctx, d->nsid, chunk_slba,
+		                  : xnvme_nvm_read(ctx, dev->nsid, chunk_slba,
 		                                   nlb, buf_chunk, NULL);
 		if (srv == -EBUSY) {
 			op->chunks_remaining--;
@@ -598,15 +679,15 @@ submit_bounce_read(struct io_worker *w, struct file_op *op, void *bounce_buf,
                    uint8_t *abs_dst, uint64_t slba, size_t src_off,
                    size_t nbytes)
 {
-	struct driver *d = w->drv;
+	struct nvme_device *dev = w->dev;
 
-	if (op->n_bounces >= BOUNCE_SLOTS || src_off + nbytes > d->lba_size) {
+	if (op->n_bounces >= BOUNCE_SLOTS || src_off + nbytes > dev->lba_size) {
 		op->err = OPENDS_INTERNAL_ERROR;
 		return -1;
 	}
 
 	int slot = op->n_bounces;
-	uint8_t *bounce = (uint8_t *)bounce_buf + (size_t)slot * d->lba_size;
+	uint8_t *bounce = (uint8_t *)bounce_buf + (size_t)slot * dev->lba_size;
 	uint16_t nlb = 0;
 
 	for (;;) {
@@ -619,7 +700,8 @@ submit_bounce_read(struct io_worker *w, struct file_op *op, void *bounce_buf,
 		}
 		xnvme_cmd_ctx_set_cb(ctx, bounce_cb, op);
 
-		int srv = xnvme_nvm_read(ctx, d->nsid, slba, nlb, bounce, NULL);
+		int srv =
+		        xnvme_nvm_read(ctx, dev->nsid, slba, nlb, bounce, NULL);
 		if (srv == -EBUSY) {
 			xnvme_queue_put_cmd_ctx(w->queue, ctx);
 			xnvme_queue_poke(w->queue, 0);
@@ -668,7 +750,7 @@ submit_host_bounce(struct io_worker *w, struct file_op *op, uint8_t *abs_dst,
 {
 	if (!op->bounce_buf)
 		op->bounce_buf = buf_alloc_locked(
-		        w->drv, BOUNCE_SLOTS * (size_t)w->drv->lba_size);
+		        w->drv, BOUNCE_SLOTS * (size_t)w->dev->lba_size);
 	if (!op->bounce_buf) {
 		op->err = OPENDS_INTERNAL_ERROR;
 		return -1;
@@ -696,16 +778,19 @@ submit_partial(struct io_worker *w, struct file_op *op, uint8_t *abs_dst,
 }
 
 static bool
-raw_write_allowed(const struct driver *d, const uint8_t *src, size_t size,
-                  uint64_t start)
+raw_write_allowed(const struct nvme_device *dev, const uint8_t *src,
+                  size_t size, uint64_t start)
 {
-	if (!size)
+	if (!size) {
 		return true;
-	if ((start | size) & (d->lba_size - 1))
+	}
+	if ((start | size) & (dev->lba_size - 1)) {
 		return false;
-	if ((uintptr_t)src & (NVME_PRP_OFFSET_ALIGN - 1))
+	}
+	if ((uintptr_t)src & (NVME_PRP_OFFSET_ALIGN - 1)) {
 		return false;
-	return start < d->ns_nbytes;
+	}
+	return start < dev->ns_nbytes;
 }
 
 /* True when every byte of [start, end) is in an extent whose blocks hold the
@@ -765,7 +850,7 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
 	if (!size || file_offset < 0 || size > UINT64_MAX - start) {
 		return false;
 	}
-	if (!raw_write_allowed(d, src, size, start)) {
+	if (!raw_write_allowed(h->dev, src, size, start)) {
 		return false;
 	}
 	/* the kernel refuses a read-only descriptor, and reads the edges of a
@@ -780,13 +865,13 @@ write_by_dma(struct driver *d, struct registered_file *h, const uint8_t *src,
 	if (!opends_aisio_range_registered(d, src, size)) {
 		return false;
 	}
-	err = lease_extents(d, h, &ex, &n);
+	err = lease_extents(h, &ex, &n);
 	if (err < 0) {
 		return false;
 	}
 	dma = range_is_data(h, ex, n, start, start + size);
 	free(ex);
-	xal_extents_release(d->xal, h->lease);
+	xal_extents_release(h->dev->xal, h->lease);
 	return dma;
 }
 
@@ -865,17 +950,18 @@ static void
 plan_io_op(struct io_worker *w, struct file_op *op)
 {
 	struct driver *d = w->drv;
+	struct nvme_device *dev = w->dev;
 	struct io_plan *p = &op->plan;
-	uint32_t lba_mask = d->lba_size - 1;
+	uint32_t lba_mask = dev->lba_size - 1;
 	size_t size;
 	int err = 0;
 
 	memset(p, 0, sizeof(*p));
-	if (d->lba_size == 0) {
+	if (dev->lba_size == 0) {
 		op->err = OPENDS_INTERNAL_ERROR;
 		return;
 	}
-	if ((d->mdts_nbytes >> d->lba_shift) == 0) {
+	if ((dev->mdts_nbytes >> dev->lba_shift) == 0) {
 		op->err = OPENDS_INVALID_VALUE;
 		return;
 	}
@@ -912,12 +998,12 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		return;
 	}
 	if (op->is_write &&
-	    !raw_write_allowed(d, p->dst_base, size, p->req_start)) {
+	    !raw_write_allowed(dev, p->dst_base, size, p->req_start)) {
 		op->err = OPENDS_INVALID_VALUE;
 		return;
 	}
 	if (!op->is_write &&
-	    needs_kernel_read(d, p->dst_base, size, p->req_start)) {
+	    needs_kernel_read(dev, p->dst_base, size, p->req_start)) {
 		/* a raw handle has no kernel read path */
 		if (d->cfg.assume_aligned_only || op->mode == FILE_OP_STREAM ||
 		    op->h->raw) {
@@ -931,7 +1017,7 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 
 	if (op->h->raw) {
 		/* A raw handle is one extent spanning the namespace. */
-		p->raw = (struct opends_extent){0, 0, d->ns_nbytes, 0};
+		p->raw = (struct opends_extent){0, 0, dev->ns_nbytes, 0};
 		p->extents = &p->raw;
 		p->extent_count = 1;
 	} else {
@@ -939,7 +1025,7 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		        __atomic_load_n(&op->h->wr_started, __ATOMIC_ACQUIRE);
 		op->wr_busy = __atomic_load_n(&op->h->wr_done,
 		                              __ATOMIC_ACQUIRE) != op->wr_seen;
-		err = lease_extents(d, op->h, &p->extents, &p->extent_count);
+		err = lease_extents(op->h, &p->extents, &p->extent_count);
 	}
 	if (err == -EAGAIN && lease_wait(d, op)) {
 		/* the old map is being recalled: plan again on a later pass */
@@ -958,7 +1044,7 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		free(p->extents);
 		p->extents = NULL;
 		p->extent_count = 0;
-		xal_extents_release(d->xal, op->h->lease);
+		xal_extents_release(op->h->dev->xal, op->h->lease);
 		op->err = OPENDS_FS_SETUP_ERROR;
 		return;
 	}
@@ -981,10 +1067,10 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 		}
 		if (!p->spans) {
 			p->first_lba = e->slba + ((span_start - ext_start) >>
-			                          d->lba_shift);
+			                          dev->lba_shift);
 		}
 		p->end_lba = e->slba + ((span_end - ext_start + lba_mask) >>
-		                        d->lba_shift);
+		                        dev->lba_shift);
 		p->spans++;
 	}
 }
@@ -992,71 +1078,74 @@ plan_io_op(struct io_worker *w, struct file_op *op)
 /* Whether the drive should take this read now. A read of several commands
  * that starts away from where the last one ended is slow while other commands
  * are in flight, so it waits until no admitted read has any. The oldest
- * refused read goes first and holds back younger ones. At queue depth 1 no
- * read waits: a read alone has one command in flight then. The rule can be
- * turned off, since not every drive is slow on such reads. */
+ * refused read goes first and holds back younger ones. Each device admits on
+ * its own, so a read on one drive never waits for another to drain. At queue
+ * depth 1 no read waits: a read alone has one command in flight then. The
+ * rule can be turned off, since not every drive is slow on such reads. */
 static bool
-admit_read(struct driver *d, struct file_op *op)
+admit_read(struct io_worker *w, struct file_op *op)
 {
+	struct nvme_device *dev = w->dev;
 	const struct io_plan *p = &op->plan;
 	bool one_cmd = p->spans == 1 && p->end_lba - p->first_lba <=
-	                                        d->mdts_nbytes >> d->lba_shift;
+	                                        dev->mdts_nbytes >>
+	                                        dev->lba_shift;
 	bool continues;
 	bool admit;
 
-	if (!d->cfg.read_admission || d->cfg.queue_depth == 1) {
+	if (!w->drv->cfg.read_admission || w->drv->cfg.queue_depth == 1) {
 		return true;
 	}
 
-	pthread_mutex_lock(&d->admit_lock);
+	pthread_mutex_lock(&dev->admit_lock);
 	/* a read that starts inside an LBA shares it with the last one */
-	continues =
-	        p->first_lba == d->next_lba || p->first_lba + 1 == d->next_lba;
-	if (d->active_reads == 0) {
-		admit = op->ticket <= d->waiting_ticket;
+	continues = p->first_lba == dev->next_lba ||
+	            p->first_lba + 1 == dev->next_lba;
+	if (dev->active_reads == 0) {
+		admit = op->ticket <= dev->waiting_ticket;
 	} else {
 		admit = (one_cmd || continues) &&
-		        op->ticket < d->waiting_ticket;
+		        op->ticket < dev->waiting_ticket;
 	}
 	if (admit) {
 		op->admitted = true;
-		d->active_reads++;
-		d->next_lba = p->end_lba;
-		if (d->waiting_ticket == op->ticket) {
-			d->waiting_ticket = NO_WAITER;
+		dev->active_reads++;
+		dev->next_lba = p->end_lba;
+		if (dev->waiting_ticket == op->ticket) {
+			dev->waiting_ticket = NO_WAITER;
 		}
-	} else if (op->ticket < d->waiting_ticket) {
-		d->waiting_ticket = op->ticket;
+	} else if (op->ticket < dev->waiting_ticket) {
+		dev->waiting_ticket = op->ticket;
 	}
-	pthread_mutex_unlock(&d->admit_lock);
+	pthread_mutex_unlock(&dev->admit_lock);
 
 	return admit;
 }
 
 static void
-retire_read(struct driver *d, struct file_op *op)
+retire_read(struct nvme_device *dev, struct file_op *op)
 {
 	if (!op->admitted) {
 		return;
 	}
 	op->admitted = false;
-	pthread_mutex_lock(&d->admit_lock);
-	d->active_reads--;
-	pthread_mutex_unlock(&d->admit_lock);
+	pthread_mutex_lock(&dev->admit_lock);
+	dev->active_reads--;
+	pthread_mutex_unlock(&dev->admit_lock);
 }
 
 static void
 submit_io_op(struct io_worker *w, struct file_op *op)
 {
-	struct driver *d = w->drv;
+	struct nvme_device *dev = w->dev;
 	struct io_plan *p = &op->plan;
 	uint64_t req_start = p->req_start;
 	uint64_t req_end = p->req_end;
 	uint8_t *dst_base = p->dst_base;
 	struct opends_extent *extents = p->extents;
 	uint32_t extent_count = p->extent_count;
-	uint32_t lba_shift = d->lba_shift;
-	uint32_t lba_mask = d->lba_size - 1;
+	uint32_t lba_shift = dev->lba_shift;
+	uint32_t lba_mask = dev->lba_size - 1;
 	uint64_t covered = req_start;
 	uint64_t file_end;
 	struct stat st;
@@ -1095,7 +1184,7 @@ submit_io_op(struct io_worker *w, struct file_op *op)
 
 		size_t head_off = off_in_ext & lba_mask;
 		if (head_off) {
-			size_t head_bytes = d->lba_size - head_off;
+			size_t head_bytes = dev->lba_size - head_off;
 
 			if (head_bytes > remaining)
 				head_bytes = remaining;
@@ -1116,8 +1205,9 @@ submit_io_op(struct io_worker *w, struct file_op *op)
 			        .abs_buf = abs_dst,
 			        .remaining = remaining,
 			};
-			if (submit_middle(d, &c, op, middle_lbas) < 0)
+			if (submit_middle(dev, &c, op, middle_lbas) < 0) {
 				goto out;
+			}
 			cur_slba = c.cur_slba;
 			abs_dst = c.abs_buf;
 			remaining = c.remaining;
@@ -1184,7 +1274,7 @@ release_extents(struct file_op *op)
 	if (!op->held) {
 		return;
 	}
-	rc = xal_extents_release(drv->xal, h->lease);
+	rc = xal_extents_release(h->dev->xal, h->lease);
 	op->held = false;
 	if (rc == -ESTALE &&
 	    (op->wr_busy || __atomic_load_n(&h->wr_started, __ATOMIC_ACQUIRE) !=
@@ -1248,7 +1338,6 @@ write_is_staged(const struct file_op *op)
 static bool
 dispatch_pending(struct io_worker *w, struct file_op *op)
 {
-	struct driver *d = w->drv;
 	bool behind;
 
 	if (write_is_staged(op)) {
@@ -1256,9 +1345,9 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 	}
 	if (!op->planned && !op->is_write) {
 		/* behind the waiting read it waits its turn: no lease yet */
-		pthread_mutex_lock(&d->admit_lock);
-		behind = op->ticket > d->waiting_ticket;
-		pthread_mutex_unlock(&d->admit_lock);
+		pthread_mutex_lock(&w->dev->admit_lock);
+		behind = op->ticket > w->dev->waiting_ticket;
+		pthread_mutex_unlock(&w->dev->admit_lock);
 		if (behind) {
 			return true;
 		}
@@ -1285,7 +1374,7 @@ dispatch_pending(struct io_worker *w, struct file_op *op)
 			return true;
 		}
 	}
-	if (!op->err && !op->is_write && op->plan.spans && !admit_read(d, op)) {
+	if (!op->err && !op->is_write && op->plan.spans && !admit_read(w, op)) {
 		return true;
 	}
 	__atomic_store_n(&op->state, FILE_OP_IN_FLIGHT, __ATOMIC_RELEASE);
@@ -1328,7 +1417,7 @@ reap_in_flight(struct io_worker *w, struct file_op *op)
 	}
 	/* the fill needs no extents or drive, and may wait for a stream */
 	release_extents(op);
-	retire_read(w->drv, op);
+	retire_read(w->dev, op);
 	if (fill_landed(w, op)) {
 		complete_read_op(op);
 	}
@@ -1450,6 +1539,141 @@ mask_nth_cpu(uint64_t mask, int n)
 	return -1;
 }
 
+/* The workers are numbered device by device. */
+static int
+workers_of_device(const struct driver *d, int di)
+{
+	return opends_aisio_config_device_threads(&d->cfg, di, d->n_devices);
+}
+
+static void
+workers_stop(struct driver *d)
+{
+	__atomic_store_n(&d->stop, true, __ATOMIC_RELEASE);
+	for (int di = 0; di < d->n_devices; di++) {
+		struct nvme_device *dev = &d->devices[di];
+
+		for (int i = 0; i < dev->n_workers; i++) {
+			pthread_join(dev->workers[i].thread, NULL);
+		}
+	}
+}
+
+static void
+workers_free(struct driver *d)
+{
+	for (int di = 0; di < d->n_devices; di++) {
+		struct nvme_device *dev = &d->devices[di];
+
+		if (!dev->workers) {
+			continue;
+		}
+		/* every slot, started or not: one that failed in setup
+		 * holds what it got */
+		for (int i = 0; i < workers_of_device(d, di); i++) {
+			struct io_worker *w = &dev->workers[i];
+
+			for (uint32_t s = 0; s < FILE_OP_QUEUE_SIZE; s++) {
+				struct file_op *op = &w->file_op_queue[s];
+
+				if (op->bounce_buf) {
+					buf_free_locked(d, op->bounce_buf);
+					op->bounce_buf = NULL;
+				}
+			}
+			if (w->queue) {
+				xnvme_queue_term(w->queue);
+				w->queue = NULL;
+			}
+			opends_kernel_read_teardown(w);
+			free(w->edge_buf);
+			w->edge_buf = NULL;
+			if (w->descs) {
+				opends_accel->host_free(w->descs);
+				w->descs = NULL;
+			}
+		}
+		free(dev->workers);
+		dev->workers = NULL;
+		dev->n_workers = 0;
+	}
+}
+
+static void
+fs_read_cb(struct xnvme_cmd_ctx *ctx, void *opaque)
+{
+	struct nvme_device *dev = opaque;
+
+	dev->fs_read_rc = xnvme_cmd_ctx_cpl_status(ctx) ? -EIO : 0;
+	xnvme_queue_put_cmd_ctx(ctx->async.queue, ctx);
+}
+
+/* Note which file system the namespace holds, for mount_on_device(). Reads
+ * the first block on the queue of a worker whose thread has not started. */
+static int
+device_fs_read(struct driver *d, struct io_worker *w)
+{
+	struct nvme_device *dev = w->dev;
+	struct xnvme_cmd_ctx *ctx;
+	uint8_t *block;
+	uint8_t *host;
+	int err;
+
+	block = buf_alloc_locked(d, dev->lba_size);
+	host = malloc(dev->lba_size);
+	if (!block || !host) {
+		err = -ENOMEM;
+		goto out;
+	}
+	ctx = xnvme_queue_get_cmd_ctx(w->queue);
+	if (!ctx) {
+		err = -EIO;
+		goto out;
+	}
+	dev->fs_read_rc = 1;
+	xnvme_cmd_ctx_set_cb(ctx, fs_read_cb, dev);
+	err = xnvme_nvm_read(ctx, dev->nsid, 0, 0, block, NULL);
+	if (err < 0) {
+		xnvme_queue_put_cmd_ctx(w->queue, ctx);
+		goto out;
+	}
+	while (dev->fs_read_rc > 0) {
+		err = xnvme_queue_poke(w->queue, 0);
+		if (err < 0) {
+			/* the command may still land in the block: leave it */
+			block = NULL;
+			goto out;
+		}
+	}
+	err = dev->fs_read_rc;
+	if (err == 0) {
+		/* the block is in device memory */
+		err = opends_accel->copy(host, block, dev->lba_size);
+	}
+	if (err != 0) {
+		err = -EIO;
+		goto out;
+	}
+	err = xal_sb_uuid_from_buf(host, dev->lba_size, dev->fs_uuid);
+	dev->fs_found = err == 0;
+	err = 0;
+
+out:
+	if (err < 0) {
+		fprintf(stderr,
+		        "aisio: reading the first block of %s failed; "
+		        "err(%d)\n",
+		        dev->dev_uri, err);
+	}
+	free(host);
+	if (block) {
+		buf_free_locked(d, block);
+	}
+	return err;
+}
+
+/* Returns 0 on success; on failure, the dev_err to report (vendor code or
+ * -1). */
 static int
 workers_setup(struct driver *d)
 {
@@ -1483,77 +1707,84 @@ workers_setup(struct driver *d)
 	d->stream_words_host = host;
 	d->stream_words_dptr = dptr;
 
-	d->workers = calloc((size_t)d->cfg.n_io_threads, sizeof(*d->workers));
-	if (!d->workers)
-		goto fail_words;
-
 	d->stop = false;
-	int started = 0;
 	int mask_cpus = __builtin_popcountll(d->cfg.cpu_mask);
-	for (int i = 0; i < d->cfg.n_io_threads; i++) {
-		struct io_worker *w = &d->workers[i];
-		w->drv = d;
-		if (opends_write_words_setup(d, w, i) < 0)
-			goto fail;
-		if (posix_memalign(&w->edge_buf, OPENDS_DIRECT_ALIGN,
-		                   OPENDS_DIRECT_ALIGN) != 0) {
-			w->edge_buf = NULL;
-			goto fail;
-		}
-		w->kread.word =
-		        (uint32_t *)d->stream_words_host + MAX_STREAMS + i;
-		w->kread.word_dptr =
-		        d->stream_words_dptr +
-		        (MAX_STREAMS + (size_t)i) * sizeof(uint32_t);
-		if (!d->cfg.assume_aligned_only &&
-		    opends_kernel_read_setup(d, w) < 0)
-			goto fail;
-		if (xnvme_queue_init(d->xdev, d->cfg.queue_depth, 0,
-		                     &w->queue) < 0) {
-			w->queue = NULL;
+	int started = 0;
+	for (int di = 0; di < d->n_devices; di++) {
+		struct nvme_device *dev = &d->devices[di];
+		int nw = workers_of_device(d, di);
+
+		dev->workers = calloc((size_t)nw, sizeof(*dev->workers));
+		if (!dev->workers) {
 			goto fail;
 		}
-		pthread_attr_t attr;
-		pthread_attr_t *attrp = NULL;
-		if (mask_cpus) {
+
+		for (int i = 0; i < nw; i++) {
+			struct io_worker *w = &dev->workers[i];
+			pthread_attr_t attr;
+			pthread_attr_t *attrp = NULL;
 			cpu_set_t set;
-			CPU_ZERO(&set);
-			CPU_SET(mask_nth_cpu(d->cfg.cpu_mask, i % mask_cpus),
-			        &set);
-			pthread_attr_init(&attr);
-			pthread_attr_setaffinity_np(&attr, sizeof(set), &set);
-			attrp = &attr;
+
+			w->drv = d;
+			w->dev = dev;
+			if (opends_write_words_setup(d, w, started) < 0) {
+				goto fail;
+			}
+			if (posix_memalign(&w->edge_buf, OPENDS_DIRECT_ALIGN,
+			                   OPENDS_DIRECT_ALIGN) != 0) {
+				w->edge_buf = NULL;
+				goto fail;
+			}
+			w->kread.word = (uint32_t *)d->stream_words_host +
+			                MAX_STREAMS + started;
+			w->kread.word_dptr = d->stream_words_dptr +
+			                     (MAX_STREAMS + (size_t)started) *
+			                             sizeof(uint32_t);
+			if (!d->cfg.assume_aligned_only &&
+			    opends_kernel_read_setup(w) < 0) {
+				goto fail;
+			}
+			if (xnvme_queue_init(dev->xdev, d->cfg.queue_depth, 0,
+			                     &w->queue) < 0) {
+				w->queue = NULL;
+				goto fail;
+			}
+			/* a device with no mount has no file to check for */
+			if (i == 0 && dev->mount[0]) {
+				rc = device_fs_read(d, w);
+				if (rc < 0) {
+					goto fail;
+				}
+			}
+			if (mask_cpus) {
+				CPU_ZERO(&set);
+				CPU_SET(mask_nth_cpu(d->cfg.cpu_mask,
+				                     started % mask_cpus),
+				        &set);
+				pthread_attr_init(&attr);
+				pthread_attr_setaffinity_np(&attr, sizeof(set),
+				                            &set);
+				attrp = &attr;
+			}
+			rc = pthread_create(&w->thread, attrp, io_thread_main,
+			                    w);
+			if (attrp) {
+				pthread_attr_destroy(&attr);
+			}
+			if (rc != 0) {
+				goto fail;
+			}
+			started++;
+			dev->n_workers = i + 1;
 		}
-		int rc = pthread_create(&w->thread, attrp, io_thread_main, w);
-		if (attrp)
-			pthread_attr_destroy(&attr);
-		if (rc != 0) {
-			xnvme_queue_term(w->queue);
-			w->queue = NULL;
-			goto fail;
-		}
-		started++;
 	}
 
 	d->workers_ready = true;
 	return 0;
 
 fail:
-	__atomic_store_n(&d->stop, true, __ATOMIC_RELEASE);
-	for (int i = 0; i < started; i++)
-		pthread_join(d->workers[i].thread, NULL);
-	for (int i = 0; i < d->cfg.n_io_threads; i++) {
-		struct io_worker *w = &d->workers[i];
-		if (w->queue)
-			xnvme_queue_term(w->queue);
-		opends_kernel_read_teardown(w);
-		free(w->edge_buf);
-		if (w->descs)
-			opends_accel->host_free(w->descs);
-	}
-	free(d->workers);
-	d->workers = NULL;
-fail_words:
+	workers_stop(d);
+	workers_free(d);
 	opends_accel->host_free(d->stream_words_host);
 	d->stream_words_host = NULL;
 	return -1;
@@ -1565,37 +1796,13 @@ workers_teardown(struct driver *d)
 	if (!d->workers_ready)
 		return;
 
-	__atomic_store_n(&d->stop, true, __ATOMIC_RELEASE);
-	for (int i = 0; i < d->cfg.n_io_threads; i++)
-		pthread_join(d->workers[i].thread, NULL);
+	workers_stop(d);
 
 	for (int i = 0; i < d->n_streams; i++) {
 		stream_bounce_free(&d->streams[i], d);
 	}
 
-	for (int i = 0; i < d->cfg.n_io_threads; i++) {
-		struct io_worker *w = &d->workers[i];
-		for (uint32_t s = 0; s < FILE_OP_QUEUE_SIZE; s++) {
-			struct file_op *op = &w->file_op_queue[s];
-			if (op->bounce_buf) {
-				buf_free_locked(d, op->bounce_buf);
-				op->bounce_buf = NULL;
-			}
-		}
-		if (w->queue) {
-			xnvme_queue_term(w->queue);
-			w->queue = NULL;
-		}
-		opends_kernel_read_teardown(w);
-		free(w->edge_buf);
-		w->edge_buf = NULL;
-		if (w->descs) {
-			opends_accel->host_free(w->descs);
-			w->descs = NULL;
-		}
-	}
-	free(d->workers);
-	d->workers = NULL;
+	workers_free(d);
 	opends_write_buf_teardown(d);
 
 	opends_accel->host_free(d->stream_words_host);
@@ -1614,16 +1821,17 @@ opends_stream_get(struct driver *d, opends_accel_stream_t stream)
 }
 
 static struct io_worker *
-route_op(struct driver *d)
+route_op(struct nvme_device *dev)
 {
-	return &d->workers[d->rr_next++ % (uint32_t)d->cfg.n_io_threads];
+	return &dev->workers[dev->rr_next++ % (uint32_t)dev->n_workers];
 }
 
 static struct file_op *
-claim_slot_locked(struct driver *d, struct io_worker **wp, uint32_t *headp)
+claim_slot_locked(struct driver *d, struct nvme_device *dev,
+                  struct io_worker **wp, uint32_t *headp)
 {
 	for (;;) {
-		struct io_worker *w = route_op(d);
+		struct io_worker *w = route_op(dev);
 		uint32_t head = w->queue_head;
 
 		if (head - __atomic_load_n(&w->queue_tail, __ATOMIC_ACQUIRE) <
@@ -1646,87 +1854,167 @@ claim_slot_locked(struct driver *d, struct io_worker **wp, uint32_t *headp)
 #define ATTACH_RETRIES 1200
 #define ATTACH_BACKOFF_US 50000
 
-/* Open xal on the mount in the read-lease mode: the driver maps a registered
- * file itself, under a lease on its descriptor, and reads no index. */
+/* The driver serves every controller of the HOMI server's group, in the
+ * runtime's order. -ENOENT, -EAGAIN and a group with no controller yet mean
+ * the server is still starting, so retry on them. */
 static int
-xal_open_lease(struct driver *d)
-{
-	struct xal_opts opts = {0};
-	struct xal *xal = NULL;
-	int rc;
-
-	if (!d->cfg.mount[0]) {
-		fprintf(stderr, "aisio: a file needs OPENDS_HOMI_MNT\n");
-		return -EINVAL;
-	}
-	opts.watch_mode = XAL_WATCHMODE_READ_LEASE;
-	opts.mountpoint = d->cfg.mount;
-	rc = xal_open_from_uri(d->cfg.mount, &xal, &opts);
-	if (rc < 0) {
-		fprintf(stderr,
-		        "aisio: xal_open_from_uri(%s) failed; err(%d)\n",
-		        d->cfg.mount, rc);
-		return rc;
-	}
-	__atomic_store_n(&d->xal, xal, __ATOMIC_RELEASE);
-	return 0;
-}
-
-/* Open xal, once. In raw block mode that is at the first registration of a
- * regular file, since a raw handle needs no extents; otherwise at driver
- * open. Two registrations may get here together, hence the lock. A failed
- * open is final until the driver is reopened. */
-static int
-xal_attach(struct driver *d)
-{
-	int rc;
-
-	pthread_mutex_lock(&d->attach_lock);
-	if (!d->xal && !d->attach_rc)
-		d->attach_rc = xal_open_lease(d);
-	rc = d->attach_rc;
-	pthread_mutex_unlock(&d->attach_lock);
-	return rc;
-}
-
-/* Ask homi which device it holds; -ENOENT and an empty list mean "not yet". */
-static int
-homi_device(struct driver *d)
+discover_devices(struct driver *d)
 {
 	struct xnvme_cplane_info info;
-	int rc = -ENOENT;
+	int err = -ENOENT;
 
 	for (int i = 0; i < ATTACH_RETRIES; i++) {
-		rc = xnvme_cplane_get_info(d->cfg.homi_id, &info);
-		if (rc == 0 && info.nctrlrs > 0)
+		err = xnvme_cplane_get_info(d->cfg.homi_id, &info);
+		if (err == 0 && info.nctrlrs > 0) {
 			break;
-		if (rc < 0 && rc != -ENOENT && rc != -EAGAIN)
+		}
+		if (err < 0 && err != -ENOENT && err != -EAGAIN) {
 			break;
+		}
 		usleep(ATTACH_BACKOFF_US);
 	}
-	if (rc < 0) {
+	if (err < 0) {
 		fprintf(stderr,
 		        "aisio: xnvme_cplane_get_info(homi_id=%u) failed; "
 		        "err(%d)\n",
-		        d->cfg.homi_id, rc);
-		return rc;
+		        d->cfg.homi_id, err);
+		return err;
 	}
-	if (info.nctrlrs_held != 1) {
+	if (info.nctrlrs == 0) {
+		fprintf(stderr,
+		        "aisio: the homi group (homi_id=%u) serves no device\n",
+		        d->cfg.homi_id);
+		return -ENODEV;
+	}
+	if (info.nctrlrs_held > MAX_DEVICES) {
 		fprintf(stderr,
 		        "aisio: the homi group (homi_id=%u) serves %u devices; "
-		        "the driver takes exactly one\n",
-		        d->cfg.homi_id, info.nctrlrs_held);
+		        "the driver takes at most %d\n",
+		        d->cfg.homi_id, info.nctrlrs_held, MAX_DEVICES);
 		return -EINVAL;
 	}
 
-	snprintf(d->dev_uri, sizeof(d->dev_uri), "%s", info.ctrlrs[0]);
+	for (uint32_t i = 0; i < info.nctrlrs; i++) {
+		snprintf(d->devices[i].dev_uri, sizeof(d->devices[i].dev_uri),
+		         "%s", info.ctrlrs[i]);
+	}
+	d->n_devices = (int)info.nctrlrs;
 
 	return 0;
+}
+
+static void
+xal_close_leases(struct driver *d)
+{
+	for (int i = 0; i < d->n_devices; i++) {
+		if (d->devices[i].xal) {
+			xal_close(d->devices[i].xal);
+			d->devices[i].xal = NULL;
+		}
+	}
+}
+
+static int
+mounts_read(struct driver *d)
+{
+	int err;
+
+	for (int di = 0; di < d->n_devices; di++) {
+		struct nvme_device *dev = &d->devices[di];
+
+		err = opends_aisio_config_mount(&d->cfg, di, d->n_devices,
+		                                dev->mount, sizeof(dev->mount));
+		if (err < 0) {
+			return err;
+		}
+	}
+
+	return 0;
+}
+
+/* Open xal on the device's mount in the read-lease mode: the driver maps a
+ * registered file itself, under a lease on its descriptor, and reads no
+ * index. */
+static int
+xal_open_lease(struct nvme_device *dev)
+{
+	struct xal_opts opts = {0};
+	struct xal *xal = NULL;
+	int err;
+
+	opts.watch_mode = XAL_WATCHMODE_READ_LEASE;
+	opts.mountpoint = dev->mount;
+	err = xal_open_from_uri(dev->mount, &xal, &opts);
+	if (err < 0) {
+		fprintf(stderr,
+		        "aisio: xal_open_from_uri(%s) failed; err(%d)\n",
+		        dev->mount, err);
+		return err;
+	}
+	__atomic_store_n(&dev->xal, xal, __ATOMIC_RELEASE);
+	return 0;
+}
+
+/* Whether the file system at the device's mount is the one its namespace
+ * holds: xal reads the same unique id from both. The driver uses a file's
+ * extents as offsets in the namespace, so with a mount on another drive, or
+ * on a partition, it would read and write foreign blocks. */
+static int
+mount_on_device(const struct nvme_device *dev)
+{
+	const struct xal_sb *sb = xal_get_sb(dev->xal);
+
+	if (!dev->fs_found ||
+	    memcmp(sb->uuid, dev->fs_uuid, sizeof(dev->fs_uuid)) != 0) {
+		fprintf(stderr,
+		        "aisio: the file system at %s is not the one on %s\n",
+		        dev->mount, dev->dev_uri);
+		return -EXDEV;
+	}
+	return 0;
+}
+
+/* Open xal on every device that has a mount, once, and check the mount. That
+ * is when the devices are up: at driver open, or in raw block mode at the
+ * first registration of a regular file, since a raw handle needs no extents.
+ * Two registrations may get here together, hence the lock. A failure is
+ * final until the driver is reopened. */
+static int
+xal_attach(struct driver *d)
+{
+	bool mounted = false;
+	int err = 0;
+
+	pthread_mutex_lock(&d->attach_lock);
+	for (int i = 0; i < d->n_devices && err == 0; i++) {
+		struct nvme_device *dev = &d->devices[i];
+
+		/* raw block mode: a device with no file system */
+		if (!dev->mount[0]) {
+			continue;
+		}
+		mounted = true;
+		if (!dev->xal && !dev->attach_rc) {
+			dev->attach_rc = xal_open_lease(dev);
+			if (!dev->attach_rc) {
+				dev->attach_rc = mount_on_device(dev);
+			}
+		}
+		err = dev->attach_rc;
+	}
+	pthread_mutex_unlock(&d->attach_lock);
+	if (err == 0 && !mounted) {
+		fprintf(stderr, "aisio: a file needs OPENDS_HOMI_MNT\n");
+		err = -EINVAL;
+	}
+	return err;
 }
 
 opends_error_t
 opends_driver_open(void)
 {
+	int err;
+
 	if (drv)
 		return opends_err(OPENDS_DRIVER_ALREADY_OPEN);
 
@@ -1738,39 +2026,28 @@ opends_driver_open(void)
 		free(d);
 		return opends_err(OPENDS_FS_SETUP_ERROR);
 	}
-	if (homi_device(d) < 0) {
+	if (discover_devices(d) < 0) {
 		free(d);
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
+	}
+	err = opends_aisio_config_devices(&d->cfg, d->n_devices);
+	if (err == 0) {
+		err = mounts_read(d);
+	}
+	if (err < 0) {
+		free(d);
+		return opends_err(OPENDS_FS_SETUP_ERROR);
 	}
 	pthread_mutex_init(&d->submit_lock, NULL);
 	pthread_mutex_init(&d->reg_lock, NULL);
 	pthread_mutex_init(&d->alloc_lock, NULL);
 	pthread_mutex_init(&d->write_buf_lock, NULL);
 	pthread_mutex_init(&d->attach_lock, NULL);
-	pthread_mutex_init(&d->admit_lock, NULL);
-	d->waiting_ticket = NO_WAITER;
-
-	int rc = 0;
-	if (!d->cfg.raw_block_enabled)
-		rc = xal_attach(d);
-	if (rc < 0) {
-		pthread_mutex_destroy(&d->admit_lock);
-		pthread_mutex_destroy(&d->attach_lock);
-		pthread_mutex_destroy(&d->write_buf_lock);
-		pthread_mutex_destroy(&d->alloc_lock);
-		pthread_mutex_destroy(&d->submit_lock);
-		pthread_mutex_destroy(&d->reg_lock);
-		free(d);
-		return opends_err(OPENDS_FS_SETUP_ERROR);
-	}
 
 	drv = d;
 
-	int orc = open_device(d);
+	int orc = open_devices(d);
 	if (orc < 0) {
-		if (d->xal)
-			xal_close(d->xal);
-		pthread_mutex_destroy(&d->admit_lock);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1783,10 +2060,7 @@ opends_driver_open(void)
 	int arc = workers_setup(d);
 	if (arc != 0) {
 		fprintf(stderr, "aisio: workers_setup failed\n");
-		xnvme_dev_close(d->xdev);
-		if (d->xal)
-			xal_close(d->xal);
-		pthread_mutex_destroy(&d->admit_lock);
+		close_devices(d);
 		pthread_mutex_destroy(&d->attach_lock);
 		pthread_mutex_destroy(&d->write_buf_lock);
 		pthread_mutex_destroy(&d->alloc_lock);
@@ -1795,6 +2069,14 @@ opends_driver_open(void)
 		free(d);
 		drv = NULL;
 		return opends_err_dev(OPENDS_DEVICE_DRIVER_ERROR, arc);
+	}
+	if (!d->cfg.raw_block_enabled) {
+		int rc = xal_attach(d);
+
+		if (rc < 0) {
+			opends_driver_close();
+			return opends_err(OPENDS_FS_SETUP_ERROR);
+		}
 	}
 
 	return opends_ok();
@@ -1819,12 +2101,9 @@ opends_driver_close(void)
 	while (drv->handles) {
 		opends_handle_deregister(drv->handles);
 	}
-	if (drv->xdev)
-		xnvme_dev_close(drv->xdev);
-	if (drv->xal)
-		xal_close(drv->xal);
+	close_devices(drv);
+	xal_close_leases(drv);
 
-	pthread_mutex_destroy(&drv->admit_lock);
 	pthread_mutex_destroy(&drv->attach_lock);
 	pthread_mutex_destroy(&drv->write_buf_lock);
 	pthread_mutex_destroy(&drv->alloc_lock);
@@ -1852,7 +2131,7 @@ opends_driver_get_properties(opends_drv_props_t *props)
 	memset(props, 0, sizeof(*props));
 	props->major_version = OPENDS_VERSION_MAJOR;
 	props->minor_version = OPENDS_VERSION_MINOR;
-	props->max_direct_io_size = drv->mdts_nbytes;
+	props->max_direct_io_size = drv->min_mdts_nbytes;
 	return opends_ok();
 }
 
@@ -1879,13 +2158,14 @@ opends_get_version(unsigned *major, unsigned *minor, unsigned *patch)
 /*  Handle registration                                               */
 /* ------------------------------------------------------------------ */
 
-/* True when fd is a character device that answers for the controller this
- * driver opened, as homi's /dev/xnvme/<bdf> does: its NVMe identify returns
- * that controller's serial number. */
-static bool
-chardev_is_ours(const struct driver *d, int fd)
+/* The device a character device is for. homi's /dev/xnvme/<bdf> is told by
+ * its device number. Another one is told by the serial number its NVMe
+ * identify returns, when one device of the group has it: drives of one model
+ * can report the same. NULL when it is for none of them. */
+static struct nvme_device *
+chardev_device(struct driver *d, int fd, dev_t rdev)
 {
-	const struct xnvme_spec_idfy_ctrlr *ours = xnvme_dev_get_ctrlr(d->xdev);
+	const struct xnvme_spec_idfy_ctrlr *ours;
 	struct xnvme_spec_idfy_ctrlr theirs;
 	struct nvme_admin_cmd cmd = {
 	        .opcode = XNVME_SPEC_ADM_OPC_IDFY,
@@ -1893,14 +2173,46 @@ chardev_is_ours(const struct driver *d, int fd)
 	        .data_len = sizeof(theirs),
 	        .cdw10 = XNVME_SPEC_IDFY_CTRLR,
 	};
+	struct nvme_device *dev = NULL;
+	char node[sizeof(d->devices[0].dev_uri) + 16];
+	struct stat st;
+	int err;
 
-	return ours && ioctl(fd, NVME_IOCTL_ADMIN_CMD, &cmd) == 0 &&
-	       memcmp(theirs.sn, ours->sn, sizeof(ours->sn)) == 0;
+	for (int i = 0; i < d->n_devices; i++) {
+		snprintf(node, sizeof(node), "/dev/xnvme/%s",
+		         d->devices[i].dev_uri);
+		err = stat(node, &st);
+		if (err == 0 && S_ISCHR(st.st_mode) && st.st_rdev == rdev) {
+			return &d->devices[i];
+		}
+	}
+
+	err = ioctl(fd, NVME_IOCTL_ADMIN_CMD, &cmd);
+	if (err != 0) {
+		return NULL;
+	}
+	for (int i = 0; i < d->n_devices; i++) {
+		ours = xnvme_dev_get_ctrlr(d->devices[i].xdev);
+		if (!ours ||
+		    memcmp(theirs.sn, ours->sn, sizeof(ours->sn)) != 0) {
+			continue;
+		}
+		if (dev) {
+			fprintf(stderr,
+			        "aisio: fd %d has a serial number that several "
+			        "devices of the homi group report\n",
+			        fd);
+			return NULL;
+		}
+		dev = &d->devices[i];
+	}
+	return dev;
 }
 
 opends_error_t
 opends_handle_register(opends_handle_t *fh, int fd)
 {
+	struct nvme_device *dev = NULL;
 	int rc;
 
 	if (!drv)
@@ -1915,11 +2227,13 @@ opends_handle_register(opends_handle_t *fh, int fd)
 
 	bool raw = drv->cfg.raw_block_enabled && S_ISCHR(st.st_mode);
 	if (raw) {
-		if (!chardev_is_ours(drv, fd)) {
+		dev = chardev_device(drv, fd, st.st_rdev);
+		if (!dev) {
 			fprintf(stderr,
 			        "aisio: fd %d is a character device that "
-			        "does not answer for %s\n",
-			        fd, drv->dev_uri);
+			        "does not answer for a device of the homi "
+			        "group\n",
+			        fd);
 			return opends_err(OPENDS_INVALID_VALUE);
 		}
 	} else {
@@ -1944,10 +2258,19 @@ opends_handle_register(opends_handle_t *fh, int fd)
 	h->ctime = st.st_ctim;
 	pthread_mutex_init(&h->lock, NULL);
 
-	/* A read lease for a read-only descriptor, a write lease otherwise.
-	 * -EAGAIN: the file is open elsewhere. -EXDEV: it is not on the mount.
-	 * -EBUSY: its open file is registered already. */
-	rc = raw ? 0 : xal_extents_attach_fd(drv->xal, NULL, fd, &h->lease);
+	/* A read lease for a read-only descriptor, a write lease otherwise, on
+	 * the device whose mount holds the file: xal says -EXDEV for the
+	 * others. -EAGAIN: the file is open elsewhere. -EBUSY: its open file is
+	 * registered already. */
+	rc = raw ? 0 : -EXDEV;
+	for (int i = 0; i < drv->n_devices && rc == -EXDEV; i++) {
+		/* raw block mode: a device with no file system has no xal */
+		if (!drv->devices[i].xal) {
+			continue;
+		}
+		dev = &drv->devices[i];
+		rc = xal_extents_attach_fd(dev->xal, NULL, fd, &h->lease);
+	}
 	if (rc < 0) {
 		fprintf(stderr,
 		        "aisio: xal_extents_attach_fd(fd=%d) failed; "
@@ -1964,6 +2287,7 @@ opends_handle_register(opends_handle_t *fh, int fd)
 		default: return opends_err(OPENDS_FS_SETUP_ERROR);
 		}
 	}
+	h->dev = dev;
 
 	pthread_mutex_lock(&drv->reg_lock);
 	h->next = drv->handles;
@@ -1994,7 +2318,7 @@ opends_handle_deregister(opends_handle_t fh)
 	}
 	pthread_mutex_unlock(&drv->reg_lock);
 	if (h->lease) {
-		xal_extents_detach_fd(drv->xal, h->lease);
+		xal_extents_detach_fd(h->dev->xal, h->lease);
 	}
 	pthread_mutex_destroy(&h->lock);
 	free(h);
@@ -2008,8 +2332,9 @@ opends_handle_deregister(opends_handle_t fh)
 void *
 opends_alloc(size_t size)
 {
-	if (!drv || !drv->xdev)
+	if (!drv || !drv->devices[0].xdev) {
 		return NULL;
+	}
 
 	pthread_mutex_lock(&drv->reg_lock);
 	if (drv->buf_count >= MAX_BUF_ENTRIES) {
@@ -2049,8 +2374,9 @@ opends_buf_register(const void *buf_base, size_t size, int flags)
 
 	if (!drv)
 		return opends_err(OPENDS_DRIVER_NOT_INITIALIZED);
-	if (!drv->xdev)
+	if (!drv->devices[0].xdev) {
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
+	}
 	if (!buf_base || !size)
 		return opends_err(OPENDS_INVALID_VALUE);
 	if (size > UINTPTR_MAX - (uintptr_t)buf_base - drv->chunk_nbytes)
@@ -2085,8 +2411,9 @@ opends_buf_deregister(const void *buf_base)
 {
 	if (!drv)
 		return opends_err(OPENDS_DRIVER_NOT_INITIALIZED);
-	if (!drv->xdev)
+	if (!drv->devices[0].xdev) {
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
+	}
 	if (!buf_base)
 		return opends_err(OPENDS_INVALID_VALUE);
 
@@ -2149,14 +2476,15 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 		}
 	}
 
+	struct registered_file *h = (struct registered_file *)fh;
 	struct io_worker *w;
 	uint32_t head;
 
 	pthread_mutex_lock(&d->submit_lock);
-	struct file_op *op = claim_slot_locked(d, &w, &head);
+	struct file_op *op = claim_slot_locked(d, h->dev, &w, &head);
 	op->mode = FILE_OP_ASYNC;
 	op->is_write = is_write;
-	op->h = (struct registered_file *)fh;
+	op->h = h;
 	op->buf_base = buf_base;
 	op->err = 0;
 	if (to_file) {
@@ -2315,15 +2643,16 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 	if (buf_rc != 0)
 		return opends_err_dev(OPENDS_INTERNAL_ERROR, buf_rc);
 
+	struct registered_file *h = (struct registered_file *)fh;
 	struct io_worker *w;
 	uint32_t head;
 
 	pthread_mutex_lock(&d->submit_lock);
-	struct file_op *op = claim_slot_locked(d, &w, &head);
+	struct file_op *op = claim_slot_locked(d, h->dev, &w, &head);
 	uint32_t seq = ++opends_stream->next_seq;
 	op->mode = FILE_OP_STREAM;
 	op->is_write = is_write;
-	op->h = (struct registered_file *)fh;
+	op->h = h;
 	op->buf_base = buf_base;
 	op->err = werr;
 	op->u.stream.size_p = size_p;

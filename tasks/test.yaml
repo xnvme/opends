@@ -19,6 +19,11 @@ doc: |
   nvme, so iterative runs leave the target usable, and raw_block_clean removes
   that file.
 
+  A config with more drives (more_nvme_bdfs and more_mount_points, see
+  configs/test.toml.example) then gets the stack once more, on all of them,
+  for the test that reads and writes a file on each. With one drive the three
+  multi_device steps do nothing.
+
   Prerequisites:
     - setup_opends.yaml has been run (sync_and_build.py does this).
     - The XFS filesystem on the test namespace already exists. The
@@ -38,7 +43,7 @@ doc: |
 steps:
   - name: check_stack_down
     run: |
-      '{{ config.test.repo_path }}/tasks/steps/check_stack_down.sh' '{{ config.test.nvme_bdf }}'
+      '{{ config.test.repo_path }}/tasks/steps/check_stack_down.sh' '{{ config.test.nvme_bdf }},{{ config.test.more_nvme_bdfs | default("") }}'
 
   - name: bind_nvme
     run: |
@@ -249,6 +254,13 @@ steps:
         '{{ config.test.build_dir }}/test_p2p_write_aisio' \
           '{{ config.test.mount_point }}/opends_tests/p2p_write.bin'
 
+  - name: test_mount_check_aisio
+    run: |
+      # OPENDS_HOMI_MNT at a file system that is not on the group's drive.
+      . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        '{{ config.test.repo_path }}/tasks/steps/foreign_mount.sh' \
+          '{{ config.test.build_dir }}/test_mount_check_aisio'
+
   - name: test_python_aisio
     run: |
       . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
@@ -263,8 +275,9 @@ steps:
       # the pattern at its start and room behind it for a large write. Where
       # its blocks are and the size of the namespace go to the test. The file
       # stays until raw_block_clean, so the file system keeps the blocks
-      # allocated to it meanwhile.
-      cd '{{ config.test.mount_point }}/opends_tests' && \
+      # allocated to it meanwhile. /run/homi/raw_range is there from the
+      # start, since raw_block_clean goes by it.
+      : > /run/homi/raw_range && cd '{{ config.test.mount_point }}/opends_tests' && \
         dd if=/dev/zero of=raw_block_pattern.bin bs=5M count=1 conv=fsync status=none && \
         dd if=sync_read_pattern.bin of=raw_block_pattern.bin conv=notrunc,fsync status=none && \
         range=$(python3 '{{ config.test.repo_path }}/tasks/steps/first_extent.py' raw_block_pattern.bin) && \
@@ -289,14 +302,38 @@ steps:
 
   - name: homi_stack_down
     run: |
-      '{{ config.test.repo_path }}/tasks/steps/homi_stack_down.sh' '{{ config.test.nvme_bdf }}'
+      '{{ config.test.repo_path }}/tasks/steps/homi_stack_down.sh' '{{ config.test.nvme_bdf }},{{ config.test.more_nvme_bdfs | default("") }}'
 
   - name: raw_block_clean
     run: |
       # The raw block test's pattern file had to outlive the unmount. Remove
       # it now that nvme is rebound, and leave the namespace unmounted, as
-      # homi_stack_down does.
-      rm -f /run/homi/raw_range && \
+      # homi_stack_down does. Without raw_block_prep there is no file, and the
+      # drive may be one that never goes to nvme.
+      [ ! -e /run/homi/raw_range ] && echo "no raw block pattern file to remove" || { \
         '{{ config.test.repo_path }}/tasks/steps/mount_nvme.sh' '{{ config.test.nvme_bdf }}' '{{ config.test.mount_point }}' && \
         rm -f '{{ config.test.mount_point }}/opends_tests/raw_block_pattern.bin' && \
-        umount '{{ config.test.mount_point }}'
+        umount '{{ config.test.mount_point }}' && \
+        rm -f /run/homi/raw_range; }
+
+  - name: multi_device_stack_up
+    run: |
+      [ -z '{{ config.test.more_nvme_bdfs | default("") }}' ] && echo "skipped: the config has one drive" || { \
+        . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        '{{ config.test.repo_path }}/tasks/steps/homi_stack_up.sh' '{{ config.test.nvme_bdf }},{{ config.test.more_nvme_bdfs | default("") }}' '{{ config.test.mount_point }},{{ config.test.more_mount_points | default("") }}'; }
+
+  - name: test_multi_device_aisio
+    run: |
+      # A file on each drive, so the first argument is the mounts once more.
+      # Then in raw block mode, with the drives, for the raw handle of each.
+      [ -z '{{ config.test.more_nvme_bdfs | default("") }}' ] && echo "skipped: the config has one drive" || { \
+        . '{{ config.test.repo_path }}/tasks/steps/install_prefix.sh' '{{ config.deps.install_prefix | default("/usr/local") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }},{{ config.test.more_mount_points | default("") }}' \
+        '{{ config.test.build_dir }}/test_multi_device_aisio' '{{ config.test.mount_point }},{{ config.test.more_mount_points | default("") }}' && \
+        OPENDS_HOMI_MNT='{{ config.test.mount_point }},{{ config.test.more_mount_points | default("") }}' OPENDS_AISIO_RAW_BLOCK=1 \
+        '{{ config.test.build_dir }}/test_multi_device_aisio' '{{ config.test.mount_point }},{{ config.test.more_mount_points | default("") }}' '{{ config.test.nvme_bdf }},{{ config.test.more_nvme_bdfs | default("") }}'; }
+
+  - name: multi_device_stack_down
+    run: |
+      [ -z '{{ config.test.more_nvme_bdfs | default("") }}' ] && echo "skipped: the config has one drive" || { \
+        '{{ config.test.repo_path }}/tasks/steps/homi_stack_down.sh' '{{ config.test.nvme_bdf }},{{ config.test.more_nvme_bdfs | default("") }}'; }

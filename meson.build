@@ -73,7 +73,7 @@ if cufile_enabled
 endif
 
 xnvme_dep = dependency('xnvme', version : '>=0.8.0', required : false)
-xal_dep = dependency('xal', version : '>=0.5.0', required : false)
+xal_dep = dependency('xal', version : '>=0.5.1', required : false)
 
 accel_backend = get_option('accel_backend')
 accel_src = 'src/accel/opends_accel_@0@.c'.format(accel_backend)
@@ -184,6 +184,14 @@ executable('test_sync_read_prep',
   'tests/test_sync_read_prep.c',
 )
 
+# The aisio backend's reading of its environment needs no drive and no
+# accelerator, so it is tested in every build.
+executable('test_aisio_config',
+  'tests/test_aisio_config.c',
+  'src/aisio/opends_aisio_config.c',
+  include_directories : [opends_inc, opends_internal_inc],
+)
+
 if cufile_enabled
   executable('test_sync_read_cufile',
     'tests/test_sync_read_cufile.c',
@@ -208,7 +216,9 @@ aisio_tests = [
   'sync_write',
   'stream_write',
   'p2p_write',
+  'mount_check',
   'raw_block',
+  'multi_device',
 ]
 
 if aisio_test_enabled
