@@ -1724,6 +1724,25 @@ homi_device(struct driver *d)
 	return 0;
 }
 
+static void
+driver_free(struct driver *d)
+{
+	if (d->xdev) {
+		xnvme_dev_close(d->xdev);
+	}
+	if (d->xal) {
+		xal_close(d->xal);
+	}
+	pthread_mutex_destroy(&d->admit_lock);
+	pthread_mutex_destroy(&d->attach_lock);
+	pthread_mutex_destroy(&d->write_buf_lock);
+	pthread_mutex_destroy(&d->alloc_lock);
+	pthread_mutex_destroy(&d->submit_lock);
+	pthread_mutex_destroy(&d->reg_lock);
+	free(d);
+	drv = NULL;
+}
+
 opends_error_t
 opends_driver_open(void)
 {
@@ -1754,13 +1773,7 @@ opends_driver_open(void)
 	if (!d->cfg.raw_block_enabled)
 		rc = xal_attach(d);
 	if (rc < 0) {
-		pthread_mutex_destroy(&d->admit_lock);
-		pthread_mutex_destroy(&d->attach_lock);
-		pthread_mutex_destroy(&d->write_buf_lock);
-		pthread_mutex_destroy(&d->alloc_lock);
-		pthread_mutex_destroy(&d->submit_lock);
-		pthread_mutex_destroy(&d->reg_lock);
-		free(d);
+		driver_free(d);
 		return opends_err(OPENDS_FS_SETUP_ERROR);
 	}
 
@@ -1768,32 +1781,13 @@ opends_driver_open(void)
 
 	int orc = open_device(d);
 	if (orc < 0) {
-		if (d->xal)
-			xal_close(d->xal);
-		pthread_mutex_destroy(&d->admit_lock);
-		pthread_mutex_destroy(&d->attach_lock);
-		pthread_mutex_destroy(&d->write_buf_lock);
-		pthread_mutex_destroy(&d->alloc_lock);
-		pthread_mutex_destroy(&d->submit_lock);
-		pthread_mutex_destroy(&d->reg_lock);
-		free(d);
-		drv = NULL;
+		driver_free(d);
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
 	}
 	int arc = workers_setup(d);
 	if (arc != 0) {
 		fprintf(stderr, "aisio: workers_setup failed\n");
-		xnvme_dev_close(d->xdev);
-		if (d->xal)
-			xal_close(d->xal);
-		pthread_mutex_destroy(&d->admit_lock);
-		pthread_mutex_destroy(&d->attach_lock);
-		pthread_mutex_destroy(&d->write_buf_lock);
-		pthread_mutex_destroy(&d->alloc_lock);
-		pthread_mutex_destroy(&d->submit_lock);
-		pthread_mutex_destroy(&d->reg_lock);
-		free(d);
-		drv = NULL;
+		driver_free(d);
 		return opends_err_dev(OPENDS_DEVICE_DRIVER_ERROR, arc);
 	}
 
@@ -1819,19 +1813,7 @@ opends_driver_close(void)
 	while (drv->handles) {
 		opends_handle_deregister(drv->handles);
 	}
-	if (drv->xdev)
-		xnvme_dev_close(drv->xdev);
-	if (drv->xal)
-		xal_close(drv->xal);
-
-	pthread_mutex_destroy(&drv->admit_lock);
-	pthread_mutex_destroy(&drv->attach_lock);
-	pthread_mutex_destroy(&drv->write_buf_lock);
-	pthread_mutex_destroy(&drv->alloc_lock);
-	pthread_mutex_destroy(&drv->submit_lock);
-	pthread_mutex_destroy(&drv->reg_lock);
-	free(drv);
-	drv = NULL;
+	driver_free(drv);
 	return opends_ok();
 }
 
