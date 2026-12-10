@@ -19,7 +19,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install clang-format
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang-format
       - run: scripts/lint_check.py
@@ -27,7 +27,7 @@ jobs:
   test-ref:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install meson and pytest
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends meson ninja-build python3-pytest
       - run: meson setup build

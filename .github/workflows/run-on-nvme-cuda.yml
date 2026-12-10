@@ -40,7 +40,7 @@ jobs:
       OPENDS_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENDS_CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install target configs
         run: cp "${OPENDS_CI_CONFIG_DIR:-$HOME/.config/opends-ci}"/{test,transport}.toml configs/
       - name: Wait for the machine
@@ -65,7 +65,7 @@ jobs:
         run: scripts/bench/results.py
       - name: Upload the results
         if: inputs.report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-${{ inputs.name }}
           path: results
@@ -75,7 +75,7 @@ jobs:
         run: cijoe -m -s -o cijoe-output-teardown -c configs/transport.toml -c configs/deps.toml -c configs/test.toml ${{ inputs.teardown }}
       - name: Upload the cijoe output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.name }}
           path: cijoe-output-*
