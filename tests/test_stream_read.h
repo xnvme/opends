@@ -1353,7 +1353,7 @@ static const struct stream_test_entry stream_read_tests[] = {
 #define NSTREAM_READ_TESTS                                                     \
 	(sizeof(stream_read_tests) / sizeof(stream_read_tests[0]))
 
-static int
+static inline int
 run_stream_read_tests(struct stream_test_env *env)
 {
 	fprintf(stderr, "  [%s mode]\n",
