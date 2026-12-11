@@ -210,14 +210,10 @@ stage_round_cb(void *arg)
 	uint32_t k = __atomic_add_fetch(wr->landed, 1, __ATOMIC_ACQ_REL);
 
 	if (k < wr->rounds) {
-		while ((int32_t)(__atomic_load_n(wr->turn, __ATOMIC_ACQUIRE) -
-		                 k) < 0)
-			;
+		spin_until(wr->turn, k);
 		return;
 	}
-	while ((int32_t)(__atomic_load_n(s->gate, __ATOMIC_ACQUIRE) -
-	                 (2 * seq + 1)) < 0)
-		;
+	spin_until(s->gate, 2 * seq + 1);
 }
 
 /* Aligned-only mode: a round of an async write has landed. */
@@ -238,9 +234,7 @@ claim_turn_cb(void *arg)
 	struct opends_stream *s = op->u.stream.opends_stream;
 
 	__atomic_store_n(s->gate, 2 * op->u.stream.seq, __ATOMIC_RELEASE);
-	while ((int32_t)(__atomic_load_n(op->wr.turn, __ATOMIC_ACQUIRE) - 1) <
-	       0)
-		;
+	spin_until(op->wr.turn, 1);
 }
 
 /* Aligned-only mode, deferred stream write: hold the stream at the gate
@@ -250,11 +244,8 @@ park_release_cb(void *arg)
 {
 	struct file_op *op = arg;
 	struct opends_stream *s = op->u.stream.opends_stream;
-	uint32_t seq = op->u.stream.seq;
 
-	while ((int32_t)(__atomic_load_n(s->gate, __ATOMIC_ACQUIRE) -
-	                 (2 * seq + 1)) < 0)
-		;
+	spin_until(s->gate, 2 * op->u.stream.seq + 1);
 }
 
 /* Let a stream op copy round k. The resident kernel reads the round from
