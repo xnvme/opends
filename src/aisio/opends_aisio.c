@@ -1154,10 +1154,7 @@ park_gate_cb(void *arg)
 	uint32_t seq = op->u.stream.seq;
 
 	__atomic_store_n(s->gate, 2 * seq, __ATOMIC_RELEASE);
-
-	while ((int32_t)(__atomic_load_n(s->gate, __ATOMIC_ACQUIRE) -
-	                 (2 * seq + 1)) < 0)
-		;
+	spin_until(s->gate, 2 * seq + 1);
 }
 
 static int

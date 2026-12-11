@@ -318,6 +318,14 @@ release_gate(struct opends_stream *s, uint32_t seq)
 	__atomic_store_n(s->gate, 2 * seq + 1, __ATOMIC_RELEASE);
 }
 
+/* the counters wrap, so compare the signed difference */
+static inline void
+spin_until(const uint32_t *word, uint32_t target)
+{
+	while ((int32_t)(__atomic_load_n(word, __ATOMIC_ACQUIRE) - target) < 0)
+		;
+}
+
 /* opends_aisio.c */
 bool opends_aisio_range_registered(struct driver *d, const void *ptr,
                                    size_t size);
