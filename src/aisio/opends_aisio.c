@@ -1622,12 +1622,18 @@ claim_slot_locked(struct driver *d, struct io_worker **wp, uint32_t *headp)
 	for (;;) {
 		struct io_worker *w = route_op(d);
 		uint32_t head = w->queue_head;
+		struct file_op *op;
+		uint32_t tail;
 
-		if (head - __atomic_load_n(&w->queue_tail, __ATOMIC_ACQUIRE) <
-		    FILE_OP_QUEUE_SIZE) {
+		tail = __atomic_load_n(&w->queue_tail, __ATOMIC_ACQUIRE);
+		if (head - tail < FILE_OP_QUEUE_SIZE) {
+			op = &w->file_op_queue[head & FILE_OP_QUEUE_MASK];
+			op->ticket = d->next_ticket++;
+			op->planned = false;
+			op->admitted = false;
 			*wp = w;
 			*headp = head;
-			return &w->file_op_queue[head & FILE_OP_QUEUE_MASK];
+			return op;
 		}
 
 		pthread_mutex_unlock(&d->submit_lock);
@@ -2115,7 +2121,7 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 	struct write_buf *buf = NULL;
 	bool dma = false;
 	if (to_file && size) {
-		dma = write_by_dma(d, (struct registered_file *)fh,
+		dma = write_by_dma(d, fh,
 		                   (const uint8_t *)buf_base + buf_offset, size,
 		                   file_offset);
 		if (!dma) {
@@ -2135,7 +2141,7 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 	struct file_op *op = claim_slot_locked(d, &w, &head);
 	op->mode = FILE_OP_ASYNC;
 	op->is_write = is_write;
-	op->h = (struct registered_file *)fh;
+	op->h = fh;
 	op->buf_base = buf_base;
 	op->err = 0;
 	if (to_file) {
@@ -2145,13 +2151,12 @@ submit_async_op(struct driver *d, bool is_write, opends_handle_t fh,
 		op->wr.buf = buf;
 		op->wr.dma = dma;
 	}
-	op->u.async.size = size;
-	op->u.async.file_offset = file_offset;
-	op->u.async.buf_offset = buf_offset;
-	op->u.async.future = future;
-	op->ticket = d->next_ticket++;
-	op->planned = false;
-	op->admitted = false;
+	op->u.async = (struct file_op_async){
+	        .size = size,
+	        .file_offset = file_offset,
+	        .buf_offset = buf_offset,
+	        .future = future,
+	};
 	__atomic_store_n(&op->state, FILE_OP_PENDING, __ATOMIC_RELEASE);
 	__atomic_store_n(&w->queue_head, head + 1, __ATOMIC_RELEASE);
 	pthread_mutex_unlock(&d->submit_lock);
@@ -2266,7 +2271,7 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 		                     d, (uint8_t *)buf_base + wboff, wsize)) {
 			werr = OPENDS_MEMORY_NOT_REGISTERED;
 		} else if (wsize) {
-			dma = write_by_dma(d, (struct registered_file *)fh,
+			dma = write_by_dma(d, fh,
 			                   (const uint8_t *)buf_base + wboff,
 			                   wsize, wfoff);
 		}
@@ -2299,18 +2304,19 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 
 	pthread_mutex_lock(&d->submit_lock);
 	struct file_op *op = claim_slot_locked(d, &w, &head);
-	uint32_t seq = ++opends_stream->next_seq;
 	op->mode = FILE_OP_STREAM;
 	op->is_write = is_write;
-	op->h = (struct registered_file *)fh;
+	op->h = fh;
 	op->buf_base = buf_base;
 	op->err = werr;
-	op->u.stream.size_p = size_p;
-	op->u.stream.file_offset_p = file_offset_p;
-	op->u.stream.buf_offset_p = buf_offset_p;
-	op->u.stream.bytes_read_p = bytes_p;
-	op->u.stream.opends_stream = opends_stream;
-	op->u.stream.seq = seq;
+	op->u.stream = (struct file_op_stream){
+	        .size_p = size_p,
+	        .file_offset_p = file_offset_p,
+	        .buf_offset_p = buf_offset_p,
+	        .bytes_read_p = bytes_p,
+	        .opends_stream = opends_stream,
+	        .seq = ++opends_stream->next_seq,
+	};
 	if (to_file) {
 		opends_write_init(&op->wr, (const uint8_t *)buf_base + wboff,
 		                  wsize, wfoff, wboff);
@@ -2321,9 +2327,6 @@ submit_stream_op(struct driver *d, bool is_write, opends_handle_t fh,
 			opends_write_geometry(d, &op->wr);
 		}
 	}
-	op->ticket = d->next_ticket++;
-	op->planned = false;
-	op->admitted = false;
 
 	/* Order the I/O thread against the user's stream through a per-stream
 	 * gate word (strictly monotonic, two phases per op): the submitter
