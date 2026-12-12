@@ -20,10 +20,16 @@
  *   writer_holds       a read waits for a writer, but not for ever
  *   queued_reads       a writer does not wait for a queue of reads
  *   other_filesystem   a file off the mount is refused
+ *   overwrite_waits    an overwrite during a read returns after the read
  *
  * pagecache, delalloc and unwritten pass when OpenDS returns what an
  * O_DIRECT read(2) does. A case whose state did not hold when the read ran
  * reports SKIP and does not count.
+ *
+ * With OPENDS_AISIO_LAYOUT_LEASE=1 the lease is a layout lease, which no
+ * open() breaks: open_for_writing then expects the file to be taken at once,
+ * and writer_holds the reads not to wait. A write through the handle waits
+ * for the reads in flight then, so write_during_read reports SKIP.
  *
  * Takes a directory on the mount to create its files in.
  */
@@ -73,6 +79,7 @@ static uint8_t *host;   /* 1 MiB aligned buffer for the kernel read */
 static uint8_t *mirror; /* host copy of the device buffer */
 
 static char case_file[4096]; /* the file of the running case */
+static bool layout_lease;    /* OPENDS_AISIO_LAYOUT_LEASE is on */
 
 static double
 now_s(void)
@@ -347,7 +354,8 @@ out:
 }
 
 /* A file that a writer has open gets no lease, so it is not registered. It
- * is once the writer has closed it. */
+ * is once the writer has closed it. A layout lease is not about who has the
+ * file open, so the file is registered and read with the writer there. */
 static enum outcome
 case_open_for_writing(const char *dir)
 {
@@ -355,6 +363,7 @@ case_open_for_writing(const char *dir)
 	opends_op_error_t held, closed;
 	enum outcome out = BROKEN;
 	opends_handle_t fh;
+	ssize_t n_held = -1;
 	ssize_t n = -1;
 	int fd, wfd;
 	int err;
@@ -369,6 +378,7 @@ case_open_for_writing(const char *dir)
 	}
 	held = register_file(path, &fd, &fh);
 	if (held == OPENDS_SUCCESS) {
+		n_held = aisio_read(fh, gpu, BLK, 0);
 		deregister_file(fd, fh);
 	}
 	close(wfd);
@@ -377,12 +387,19 @@ case_open_for_writing(const char *dir)
 		n = aisio_read(fh, gpu, BLK, 0);
 		deregister_file(fd, fh);
 	}
-	fprintf(stderr, "  with a writer: %s; after its close: %s, read %zd\n",
-	        opends_op_status_error(held), opends_op_status_error(closed),
-	        n);
+	fprintf(stderr,
+	        "  with a writer: %s, read %zd; after its close: %s, read "
+	        "%zd\n",
+	        opends_op_status_error(held), n_held,
+	        opends_op_status_error(closed), n);
 	out = FAIL;
-	if (held == OPENDS_FS_SETUP_ERROR && closed == OPENDS_SUCCESS &&
-	    n == (ssize_t)BLK) {
+	if (layout_lease) {
+		if (held == OPENDS_SUCCESS && n_held == (ssize_t)BLK &&
+		    closed == OPENDS_SUCCESS && n == (ssize_t)BLK) {
+			out = PASS;
+		}
+	} else if (held == OPENDS_FS_SETUP_ERROR && closed == OPENDS_SUCCESS &&
+	           n == (ssize_t)BLK) {
 		out = PASS;
 	}
 out:
@@ -561,10 +578,38 @@ out:
 
 struct writer {
 	const char *path;
+	bool overwrite; /* write into the tail, not truncate it away */
 	double t_start;
 	double t_done;
 	int err;
 };
+
+/* One block of another byte into the tail, through a descriptor of its own. */
+static int
+overwrite_tail(const char *path)
+{
+	uint8_t *buf = aligned_alloc(BLK, BLK);
+	int err = 0;
+	ssize_t n;
+	int fd;
+
+	if (!buf) {
+		return -1;
+	}
+	memset(buf, 0x77, BLK);
+	fd = open(path, O_WRONLY | O_DIRECT);
+	if (fd < 0) {
+		free(buf);
+		return -1;
+	}
+	n = pwrite(fd, buf, BLK, (off_t)(BIG_FILE - BIG_TAIL));
+	if (n != (ssize_t)BLK) {
+		err = -1;
+	}
+	close(fd);
+	free(buf);
+	return err;
+}
 
 static void *
 writer_thread(void *arg)
@@ -573,19 +618,25 @@ writer_thread(void *arg)
 
 	usleep(WRITER_AFTER_US);
 	w->t_start = now_s();
-	w->err = truncate(w->path, (off_t)(BIG_FILE - BIG_TAIL));
+	if (w->overwrite) {
+		w->err = overwrite_tail(w->path);
+	} else {
+		w->err = truncate(w->path, (off_t)(BIG_FILE - BIG_TAIL));
+	}
 	w->t_done = now_s();
 	return NULL;
 }
 
-/* The tail of the file truncated away while one read of the whole file is
- * in flight. The truncate would free blocks the read has yet to reach, so
- * it has to wait for the read, and the read returns the whole file. */
+/* The tail of the file changed while one read of the whole file is in
+ * flight: truncated away, which would free blocks the read has yet to reach,
+ * or written again. Either has to wait for the read, and the read returns
+ * the whole file as it was. An overwrite waits at its open() under a file
+ * lease and at its write() under a layout lease. */
 static enum outcome
-case_writer_waits(const char *dir)
+writer_case(const char *dir, const char *name, bool overwrite)
 {
-	const char *path = case_path(dir, "writer_waits");
-	struct writer wr = {.path = path};
+	const char *path = case_path(dir, name);
+	struct writer wr = {.path = path, .overwrite = overwrite};
 	opends_async_future_t future;
 	enum outcome out = BROKEN;
 	double t0, t_read_done;
@@ -631,17 +682,16 @@ case_writer_waits(const char *dir)
 	t_read_done = now_s();
 	pthread_join(thread, NULL);
 	fprintf(stderr,
-	        "  read %zd bytes, done at +%.3f s; truncate started at "
+	        "  read %zd bytes, done at +%.3f s; writer started at "
 	        "+%.3f s, returned at +%.3f s\n",
 	        an, t_read_done - t0, wr.t_start - t0, wr.t_done - t0);
 	if (wr.err) {
-		fprintf(stderr, "  truncate failed\n");
+		fprintf(stderr, "  the writer failed\n");
 		goto out_dereg;
 	}
 	/* a read that maps the file after the truncate ends at the new size */
 	if (t_read_done < wr.t_start || an == (ssize_t)(BIG_FILE - BIG_TAIL)) {
-		fprintf(stderr,
-		        "  the read was not in flight at the truncate\n");
+		fprintf(stderr, "  the read was not in flight at the writer\n");
 		out = SKIPPED;
 		goto out_dereg;
 	}
@@ -654,7 +704,7 @@ case_writer_waits(const char *dir)
 	}
 	waited = wr.t_done > t_read_done - WAIT_SLACK_S;
 	fprintf(stderr,
-	        "  the truncate %s the read; %zu of %zu tail bytes are the "
+	        "  the writer %s the read; %zu of %zu tail bytes are the "
 	        "file's\n",
 	        waited ? "waited for" : "returned before", data,
 	        (size_t)BIG_TAIL);
@@ -982,7 +1032,8 @@ read_under_holder(opends_handle_t fh, const char *path, useconds_t hold_us,
 
 /* A writer opens the file after it was registered and keeps it open. A read
  * waits for the writer to close. It does not wait for ever: it fails, and the
- * file reads again when the writer is gone. */
+ * file reads again when the writer is gone. Under a layout lease the writer's
+ * open changes nothing, and the reads go through. */
 static enum outcome
 case_writer_holds(const char *dir)
 {
@@ -1011,9 +1062,18 @@ case_writer_holds(const char *dir)
 	        "%zd after %.2f s; then: read %zd\n",
 	        short_n, short_took, long_n, long_took, after_n);
 	out = FAIL;
-	if (short_n == (ssize_t)BLK && short_took > 0.8 &&
-	    long_n == -(ssize_t)OPENDS_FS_SETUP_ERROR && long_took < 7.0 &&
-	    after_n == (ssize_t)BLK && count_bytes(gpu, BLK, 0x33) == BLK) {
+	if (layout_lease) {
+		/* no open() breaks a layout lease, so no read waits */
+		if (short_n == (ssize_t)BLK && short_took < 0.8 &&
+		    long_n == (ssize_t)BLK && long_took < 0.8 &&
+		    after_n == (ssize_t)BLK &&
+		    count_bytes(gpu, BLK, 0x33) == BLK) {
+			out = PASS;
+		}
+	} else if (short_n == (ssize_t)BLK && short_took > 0.8 &&
+	           long_n == -(ssize_t)OPENDS_FS_SETUP_ERROR &&
+	           long_took < 7.0 && after_n == (ssize_t)BLK &&
+	           count_bytes(gpu, BLK, 0x33) == BLK) {
 		out = PASS;
 	}
 	deregister_file(fd, fh);
@@ -1127,6 +1187,18 @@ case_other_filesystem(const char *dir)
 	return out;
 }
 
+static enum outcome
+case_writer_waits(const char *dir)
+{
+	return writer_case(dir, "writer_waits", false);
+}
+
+static enum outcome
+case_overwrite_waits(const char *dir)
+{
+	return writer_case(dir, "overwrite_waits", true);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1143,8 +1215,10 @@ main(int argc, char **argv)
 	        {"writer_holds", case_writer_holds},
 	        {"queued_reads", case_queued_reads},
 	        {"other_filesystem", case_other_filesystem},
+	        {"overwrite_waits", case_overwrite_waits},
 	};
 	size_t ncases = sizeof(cases) / sizeof(cases[0]);
+	const char *layout = getenv("OPENDS_AISIO_LAYOUT_LEASE");
 	opends_error_t oerr;
 	CUcontext cuctx;
 	int failed = 0;
@@ -1154,6 +1228,7 @@ main(int argc, char **argv)
 		fprintf(stderr, "usage: %s <dir-on-mount>\n", argv[0]);
 		return 1;
 	}
+	layout_lease = layout && layout[0] && layout[0] != '0';
 	err = cuda_ctx_create(&cuctx);
 	if (err < 0) {
 		fprintf(stderr, "cuCtxCreate failed\n");

@@ -95,6 +95,8 @@ struct registered_file {
 	pthread_mutex_t lock; /* orders the map again against acquires */
 	uint32_t wr_started;  /* writes through OpenDS: dispatched */
 	uint32_t wr_done;     /* and completed */
+	uint32_t holds;       /* reads that hold the extents */
+	uint32_t kept;        /* writes whose commit xal keeps for later */
 };
 
 struct opends_stream {
@@ -150,7 +152,8 @@ struct write_buf {
  * opends_bounce_kernel.h instead, from a descriptor the thread fills for each
  * round, and every block of the kernel has a landed word. */
 struct file_op_write {
-	bool dma; /* in place, from src by DMA: no buffer, no rounds */
+	bool dma;    /* from src by DMA: no buffer, no rounds */
+	bool commit; /* to blocks the file system gave for it: commit them */
 	struct write_buf *buf;
 	bool deferred;
 	struct opends_stage_copy *desc;
