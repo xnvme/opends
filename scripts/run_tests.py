@@ -8,6 +8,11 @@ backends (ref, cufile, aisio) and --test to restrict to one or more
 test names. Required setup steps (bind/mount/prep, plus unbind for
 aisio), the cleanup of the suite's files and the rebind teardown are
 added automatically based on the selection.
+
+The aisio test multi_device needs a config with more than one drive
+and does nothing without. It makes its own files and brings the stack up on
+all the drives itself, so alone it runs on a machine whose drives never go
+to the kernel driver.
 """
 
 import argparse
@@ -18,13 +23,15 @@ BACKENDS = ["ref", "cufile", "aisio"]
 TESTS_BY_BACKEND = {
     "ref":   ["smoke", "sync_read", "mt_read", "async_read", "batch_read"],
     "cufile": ["sync_read"],
-    "aisio": ["sync_read", "sync_read_raw_mode", "mt_read", "register_large",
-              "coherency", "coherency_no_admission", "sparse_read", "lease",
-              "async_read",
-              "async_read_busy_spin", "batch_read",
-              "stream_read", "stream_read_busy_spin", "sync_write",
-              "stream_write", "p2p_write", "python", "raw_block"],
+    "aisio": ["sync_read", "sync_read_raw_mode", "sync_read_host", "mt_read",
+              "register_large", "coherency", "coherency_no_admission",
+              "sparse_read", "lease", "async_read", "async_read_busy_spin",
+              "batch_read", "stream_read", "stream_read_busy_spin",
+              "sync_write", "sync_write_host", "stream_write", "p2p_write",
+              "mount_check", "python", "raw_block", "multi_device"],
 }
+MULTI_DEVICE = ["multi_device_stack_up", "test_multi_device_aisio",
+                "multi_device_stack_down"]
 ALL_TESTS = sorted({t for ts in TESTS_BY_BACKEND.values() for t in ts})
 
 
@@ -43,6 +50,10 @@ def _steps_for(backends, tests):
     ]
     if not selected:
         return []
+    multi = MULTI_DEVICE if ("aisio", "multi_device") in selected else []
+    selected = [s for s in selected if s != ("aisio", "multi_device")]
+    if not selected:
+        return ["check_stack_down"] + multi
 
     needs_prep = any(t != "smoke" for _, t in selected)
     needs_stack = any(b == "aisio" for b, _ in selected)
@@ -79,7 +90,7 @@ def _steps_for(backends, tests):
         steps.append("homi_stack_down")
     if raw:
         steps.append("raw_block_clean")
-    return steps
+    return steps + multi
 
 
 parser = argparse.ArgumentParser(description=__doc__)

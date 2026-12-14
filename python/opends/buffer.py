@@ -11,6 +11,9 @@ import math
 from . import cdll as _c
 from .driver import check, require_driver
 
+MEM_GPU = _c.MEM_GPU
+MEM_CPU = _c.MEM_CPU
+
 
 def register_buffer(buf, size=None):
     """Register an externally allocated buffer for I/O (cuFileBufRegister).
@@ -34,18 +37,19 @@ def deregister_buffer(buf):
 
 
 class HostBuffer:
-    """A backend-owned opends_alloc allocation: 4096-aligned host memory on
-    ref, device memory on GPU backends. The backend allocates through the
-    open driver and owns the memory for the driver's lifetime."""
+    """A backend-owned opends_mem_alloc allocation. MEM_GPU at ordinal 0,
+    the default, is 4096-aligned host memory on ref and device memory of
+    GPU 0 on GPU backends. MEM_CPU is CPU memory the drive can reach, and
+    its ordinal is the NUMA node. The backend allocates through the open
+    driver and owns the memory for the driver's lifetime."""
 
-    def __init__(self, size):
+    def __init__(self, size, mem_kind=MEM_GPU, ordinal=0):
         self._ptr = 0
         self._size = int(size)
         require_driver()
-        ptr = _c.alloc(size)
-        if not ptr:
-            raise MemoryError("opends_alloc(%d) failed" % size)
-        self._ptr = int(ptr)
+        ptr = ctypes.c_void_p()
+        check(_c.mem_alloc(self._size, mem_kind, ordinal, ctypes.byref(ptr)))
+        self._ptr = int(ptr.value)
 
     @property
     def ptr(self):
@@ -135,10 +139,10 @@ def io_args(buf, size, dev_offset):
     return ptr, size
 
 
-def alloc(size):
-    """Allocate a buffer owned by the backend: 4096-aligned host memory on
-    ref, device memory on GPU backends. Needs an open Driver."""
-    return HostBuffer(size)
+def alloc(size, mem_kind=MEM_GPU, ordinal=0):
+    """Allocate a buffer owned by the backend, see HostBuffer. Needs an open
+    Driver."""
+    return HostBuffer(size, mem_kind, ordinal)
 
 
 def free(buf):

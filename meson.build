@@ -73,7 +73,7 @@ if cufile_enabled
 endif
 
 xnvme_dep = dependency('xnvme', version : '>=0.8.0', required : false)
-xal_dep = dependency('xal', version : '>=0.5.0', required : false)
+xal_dep = dependency('xal', version : '>=0.5.1', required : false)
 
 accel_backend = get_option('accel_backend')
 accel_src = 'src/accel/opends_accel_@0@.c'.format(accel_backend)
@@ -135,6 +135,7 @@ if aisio_enabled
     'src/opends_common.c',
     'src/aisio/opends_aisio.c',
     'src/aisio/opends_aisio_posix.c',
+    'src/aisio/opends_aisio_cpu.c',
     'src/aisio/opends_aisio_config.c',
     'src/opends_sync_async.c',
     'src/opends_batch_async.c',
@@ -184,6 +185,14 @@ executable('test_sync_read_prep',
   'tests/test_sync_read_prep.c',
 )
 
+# The aisio backend's reading of its environment needs no drive and no
+# accelerator, so it is tested in every build.
+executable('test_aisio_config',
+  'tests/test_aisio_config.c',
+  'src/aisio/opends_aisio_config.c',
+  include_directories : [opends_inc, opends_internal_inc],
+)
+
 if cufile_enabled
   executable('test_sync_read_cufile',
     'tests/test_sync_read_cufile.c',
@@ -208,7 +217,9 @@ aisio_tests = [
   'sync_write',
   'stream_write',
   'p2p_write',
+  'mount_check',
   'raw_block',
+  'multi_device',
 ]
 
 if aisio_test_enabled
@@ -224,6 +235,21 @@ foreach t : aisio_tests
       'tests/@0@.c'.format(name),
       include_directories : aisio_test_inc_dirs,
       dependencies : aisio_test_deps,
+    )
+  else
+    executable(name, 'tests/skip.c')
+  endif
+endforeach
+
+# A driver with no GPU workers needs no accelerator context, so its tests
+# are built without the accelerator's headers and libraries.
+foreach t : ['sync_read_host', 'sync_write_host']
+  name = 'test_@0@_aisio'.format(t)
+  if aisio_enabled
+    executable(name,
+      'tests/@0@.c'.format(name),
+      include_directories : tests_inc,
+      dependencies : [opends_aisio_dep, threads_dep],
     )
   else
     executable(name, 'tests/skip.c')

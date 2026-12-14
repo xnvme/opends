@@ -8,7 +8,8 @@ Runs the steps of .github/workflows/run-on-nvme-cuda.yml for a job of
 .github/workflows/ci.yml, with cijoe driving the machine over ssh as in the
 README's manual flow. <host> names a config pair, ~/.config/opends-ci/<host>/:
 a transport.toml as configs/transport.toml.example, and a test.toml with the
-machine's nvme_bdf and mount_point. A command after the job runs in place of
+machine's nvme_bdf and mount_point, and more_nvme_bdfs and more_mount_points
+when it has more drives to test on. A command after the job runs in place of
 the job's own, for example a bench narrowed to one dataset.
 
 The run keeps nothing on the machine. Every path of the job is in one
@@ -57,12 +58,19 @@ build_dir = "{d}/build/opends"
 model_cache = "{d}/cache"
 nvme_bdf = "{nvme_bdf}"
 mount_point = "{mount_point}"
-
+{more}
 [deps]
 src_root = "{d}/src"
 build_root = "{d}/build"
 install_prefix = "{d}/prefix"
 """
+
+
+def test_toml(test, d=RUN_DIR):
+    """The test config of a run in d, for the drives of a pair's [test] table."""
+    more = "".join(f'{k} = "{test[k]}"\n'
+                   for k in ("more_nvme_bdfs", "more_mount_points") if k in test)
+    return TEST_TOML.format(d=d, more=more, **test)
 
 
 def jobs():
@@ -164,8 +172,7 @@ def main():
         fail(f"transport.toml of {a.host} does not set fail_fast, as the example does")
         return 1
     with open(pair / "test.toml", "rb") as f, tempfile.TemporaryDirectory() as tmp:
-        Path(tmp, "test.toml").write_text(
-            TEST_TOML.format(d=RUN_DIR, **tomllib.load(f)["test"]))
+        Path(tmp, "test.toml").write_text(test_toml(tomllib.load(f)["test"]))
         transport = (pair / "transport.toml").read_text()
         Path(tmp, "transport.toml").write_text(
             transport + (RUN_ENV if "cijoe.run.env" not in transport else ""))

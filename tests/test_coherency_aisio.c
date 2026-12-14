@@ -165,7 +165,7 @@ main(int argc, char **argv)
 	}
 
 	int failed = 0;
-	void *gpu = opends_alloc(size);
+	void *gpu = test_dev_alloc(size);
 	unsigned char *got = malloc(size);
 	unsigned char *want = NULL;
 	if (posix_memalign((void **)&want, 4096, size) != 0)

@@ -17,6 +17,7 @@
 #ifndef OPENDS_ACCEL_H_
 #define OPENDS_ACCEL_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -44,6 +45,12 @@ struct opends_accel_ops {
 	/* Make this thread's accelerator work target the captured context
 	 * (CUDA: cuCtxSetCurrent; HIP: hipSetDevice). */
 	void (*ctx_set)(opends_accel_ctx_t ctx);
+	/* Ordinal of the accelerator a captured context belongs to. */
+	int (*ctx_device)(opends_accel_ctx_t ctx, int *ordinal);
+	/* Whether ptr is device memory. Memory the runtime does not know
+	 * is not (CUDA: cuPointerGetAttribute). Required only when the
+	 * driver serves GPU and CPU memory together. */
+	bool (*ptr_is_dev)(const void *ptr);
 	/* Granularity of the runtime's device allocations. A dma-buf export
 	 * of the whole chunk around any device pointer is backed, so buffer
 	 * registrations round to it (CUDA: cuMemGetAllocationGranularity). */
