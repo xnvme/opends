@@ -17,6 +17,15 @@
 #define AISIO_CONFIG_MEMS 2
 #define AISIO_CONFIG_MOUNT_MAXLEN 256
 
+/* One NVMe-oF target of OPENDS_AISIO_FABRICS: the addr:port the rdma backend
+ * takes as the device URI, and the subsystem NQN to connect. */
+#define AISIO_TRADDR_LEN 64
+#define AISIO_NQN_LEN 256
+struct aisio_fabrics_target {
+	char traddr[AISIO_TRADDR_LEN];
+	char subnqn[AISIO_NQN_LEN];
+};
+
 struct aisio_config {
 	/* multi-process group the HOMI server is primary of */
 	uint32_t homi_id;
@@ -44,6 +53,14 @@ int opends_aisio_config_read(struct aisio_config *cfg);
 /* What follows the number of devices: the worker total, and the write buffers
  * the environment did not set. */
 void opends_aisio_config_devices(struct aisio_config *cfg, int n_devices);
+
+/* Read the NVMe-oF targets from OPENDS_AISIO_FABRICS into out, up to max
+ * entries. Unset leaves *n_out at 0, and the drives then come from the homi
+ * group. A target serves CPU memory only, so cfg must have no GPU workers.
+ * Returns 0, or -EINVAL after a message on stderr. */
+int opends_aisio_config_fabrics(const struct aisio_config *cfg,
+                                struct aisio_fabrics_target *out, int max,
+                                int *n_out);
 
 /* Refuse a gpu<k> key that names another GPU than the one of the current
  * context. Returns 0, or -EINVAL after a message on stderr. */

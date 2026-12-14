@@ -25,6 +25,7 @@
 #define ENV_RAW_BLOCK "OPENDS_AISIO_RAW_BLOCK"
 #define ENV_WRITE_BUF_MB "OPENDS_AISIO_WRITE_BUF_MB"
 #define ENV_WRITE_BUFS "OPENDS_AISIO_WRITE_BUFS"
+#define ENV_FABRICS "OPENDS_AISIO_FABRICS"
 #define DEFAULT_HOMI_ID 1
 #define DEFAULT_GPU_WORKERS 1
 #define MAX_WORKERS_PER_MEM 16
@@ -176,6 +177,71 @@ read_workers_per_drive(struct aisio_config *cfg)
 		        ENV_WORKERS_PER_DRIVE);
 		return -EINVAL;
 	}
+	return 0;
+}
+
+/* OPENDS_AISIO_FABRICS, "addr:port/subnqn,...": one NVMe-oF target per
+ * drive, in device order. */
+int
+opends_aisio_config_fabrics(const struct aisio_config *cfg,
+                            struct aisio_fabrics_target *out, int max,
+                            int *n_out)
+{
+	const char *spec = getenv(ENV_FABRICS);
+	const char *p = spec;
+	int n = 0;
+
+	*n_out = 0;
+	if (!spec || !spec[0]) {
+		return 0;
+	}
+	while (*p) {
+		const char *end = strchr(p, ',');
+		const char *slash;
+		size_t alen;
+		size_t nlen;
+
+		if (!end) {
+			end = p + strlen(p);
+		}
+		slash = memchr(p, '/', (size_t)(end - p));
+		alen = slash ? (size_t)(slash - p) : 0;
+		nlen = slash ? (size_t)(end - slash - 1) : 0;
+		if (!alen || !nlen) {
+			fprintf(stderr,
+			        "aisio: %s: expected addr:port/subnqn at "
+			        "\"%.*s\"\n",
+			        ENV_FABRICS, (int)(end - p), p);
+			return -EINVAL;
+		}
+		if (n >= max) {
+			fprintf(stderr,
+			        "aisio: %s has more targets than the driver "
+			        "takes (%d)\n",
+			        ENV_FABRICS, max);
+			return -EINVAL;
+		}
+		if (alen >= sizeof(out[n].traddr) ||
+		    nlen >= sizeof(out[n].subnqn)) {
+			fprintf(stderr, "aisio: %s: entry %d is too long\n",
+			        ENV_FABRICS, n);
+			return -EINVAL;
+		}
+		memcpy(out[n].traddr, p, alen);
+		out[n].traddr[alen] = '\0';
+		memcpy(out[n].subnqn, slash + 1, nlen);
+		out[n].subnqn[nlen] = '\0';
+		n++;
+		p = *end ? end + 1 : end;
+	}
+	if (cfg->workers_per_drive[OPENDS_MEM_GPU]) {
+		fprintf(stderr,
+		        "aisio: %s serves CPU memory only, so %s has to be "
+		        "gpu0=0,cpu0=<count>\n",
+		        ENV_FABRICS, ENV_WORKERS_PER_DRIVE);
+		return -EINVAL;
+	}
+	*n_out = n;
 	return 0;
 }
 

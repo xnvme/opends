@@ -36,6 +36,7 @@
 #define MAX_DEVICES 16
 /* xNVMe backend of the handle that serves CPU memory */
 #define HOST_XNVME_BE "upcie"
+#define FABRICS_XNVME_BE "rdma"
 #define MAX_BUF_ENTRIES 8192
 #define DEFAULT_BOUNCE_SIZE (128 * 1024)
 #define NVME_MAX_NLB 65536
@@ -274,6 +275,8 @@ struct io_worker {
 struct handle {
 	enum opends_mem_kind kind;
 	const char *be;
+	/* the subsystem to connect, or NULL to join the homi group */
+	const char *subnqn;
 	struct xnvme_dev *xdev;
 	struct io_worker *workers;
 	int n_workers;
@@ -283,6 +286,7 @@ struct handle {
 
 struct nvme_device {
 	char dev_uri[XNVME_IDENT_URI_LEN];
+	char subnqn[AISIO_NQN_LEN];
 	/* mountpoint of its filesystem, empty when it has none */
 	char mount[AISIO_CONFIG_MOUNT_MAXLEN];
 	/* its own handle, opened on the mount in the read-lease mode
@@ -309,6 +313,7 @@ struct nvme_device {
 struct driver {
 	struct nvme_device devices[MAX_DEVICES];
 	int n_devices;
+	bool fabrics; /* the drives are NVMe-oF targets, CPU memory only */
 	struct aisio_config cfg;  /* from the environment at open */
 	uint32_t max_lba_size;    /* largest over the devices */
 	uint32_t min_mdts_nbytes; /* smallest over the devices */

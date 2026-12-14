@@ -220,7 +220,8 @@ The AiSIO backend reads its configuration from environment variables at
 the open. The devices are not configured here: the driver takes them from
 the multi-process runtime the homi server created, so the homi command line
 is the only place that lists them. A group of more than 16 devices fails the
-open.
+open. The exception is `OPENDS_AISIO_FABRICS`, which gives an NVMe-oF target
+instead of a homi group.
 
 - `OPENDS_HOMI_MNT`: Mountpoints of the filesystems on the devices the homi
   group holds, a comma-separated list paired with the runtime's device order,
@@ -275,6 +276,32 @@ open.
   return `OPENDS_MEMORY_TYPE_INVALID` for a buffer in CPU memory, and
   `opends_stream_register` returns `OPENDS_IO_NOT_SUPPORTED` on a driver
   without GPU workers.
+- `OPENDS_AISIO_FABRICS`: An NVMe-oF target in place of the homi group, as
+  `addr:port/subnqn`.
+
+  ```
+  OPENDS_AISIO_FABRICS=172.16.16.8:4420/nqn.2014-08.org.nvmexpress:uuid:3f9d2e6c-0c5b-4b1e-9b7a-6d2f1c8a4e10
+  ```
+
+  The target is opened through xNVMe's `rdma` backend, as a controller of this
+  process alone, at namespace 1 of the subsystem. The address is IPv4, and the
+  transport is RDMA only. The driver takes one target: the backend registers a
+  buffer for one device, and the driver allocates through its first. No homi
+  server is involved, and the homi and heap variables are ignored. A file is
+  still mapped under a lease on a mount, here a kernel mount of the same
+  namespace (`nvme connect`), listed in `OPENDS_HOMI_MNT` as for a local
+  drive. `tasks/steps/fabrics_loop_up.sh` sets that up on a single host over
+  Soft-RoCE. The backend reaches the RDMA device through userspace libibverbs,
+  so the host needs the matching provider library
+  (`RDMAV_DRIVERS=<dir>/librxe` gives one that is not installed). Only CPU
+  memory is served, so `OPENDS_AISIO_WORKERS_PER_DRIVE` has to be
+  `gpu0=0,cpu0=N`. Anything else fails the open, the default included.
+  `OPENDS_AISIO_QUEUE_DEPTH` has to be below the largest queue the target
+  takes. A Linux kernel target takes 128 entries over RDMA by default, and the
+  depth is a power of two, so 64 is the highest there. The default depth fails
+  the open. The backend looks a buffer up on every command in a table that is
+  not locked, so a buffer registered while I/O runs, or more than one worker
+  on a drive, can race in xNVMe. This is a prototype.
 - `OPENDS_AISIO_QUEUE_DEPTH`: xNVMe queue depth per worker. Default 256. Above
   depth 1, a read of several commands that does not start where the last
   read on its drive ended waits until the reads before it are off that

@@ -24,6 +24,10 @@
  * caller's own memory once it is registered. Its workers run the functions
  * of opends_aisio_cpu.c. A drive opens a handle only for a memory that has
  * workers, and a driver without GPU workers makes no accelerator call.
+ *
+ * OPENDS_AISIO_FABRICS gives an NVMe-oF target in place of the homi group.
+ * It is this process's own controller on xNVMe's rdma backend, and such a
+ * driver serves CPU memory only.
  */
 
 #define _GNU_SOURCE
@@ -553,18 +557,33 @@ needs_kernel_read(const struct nvme_device *dev, const uint8_t *dst,
 static int
 open_handle(struct driver *d, struct nvme_device *dev, struct handle *h)
 {
-	/* Joins the group the HOMI server is primary of. Whoever opens first
-	 * wins the role election, so a homi_id the server does not serve would
-	 * silently make this process the controller owner; both sides use
-	 * homi_id 1 by convention unless overridden. */
 	struct xnvme_opts opts = {0};
+
 	xnvme_opts_set_defaults(&opts);
 	opts.be = h->be;
-	opts.homi_id = d->cfg.homi_id;
-	opts.host_heap_size = d->cfg.host_heap_nbytes;
-	opts.device_heap_size = d->cfg.device_heap_nbytes;
+	if (h->subnqn) {
+		/* A fabrics controller is this process's own: there is no
+		 * group to join and no heap to size. */
+		opts.subnqn = h->subnqn;
+	} else {
+		/* Joins the group the HOMI server is primary of. Whoever opens
+		 * first wins the role election, so a homi_id the server does
+		 * not serve would silently make this process the controller
+		 * owner; both sides use homi_id 1 by convention unless
+		 * overridden. */
+		opts.homi_id = d->cfg.homi_id;
+		opts.host_heap_size = d->cfg.host_heap_nbytes;
+		opts.device_heap_size = d->cfg.device_heap_nbytes;
+	}
 
 	h->xdev = xnvme_dev_open(dev->dev_uri, &opts);
+	if (!h->xdev && h->subnqn) {
+		fprintf(stderr,
+		        "aisio open_device: xnvme_dev_open(%s, be=%s, "
+		        "subnqn=%s) failed\n",
+		        dev->dev_uri, opts.be, h->subnqn);
+		return -EIO;
+	}
 	if (!h->xdev) {
 		fprintf(stderr,
 		        "aisio open_device: xnvme_dev_open(%s, be=%s, "
@@ -614,7 +633,8 @@ open_device(struct driver *d, struct nvme_device *dev)
 		dev->handles[OPENDS_MEM_GPU].be = opends_accel->xnvme_be;
 	}
 	if (d->cfg.workers_per_drive[OPENDS_MEM_CPU]) {
-		dev->handles[OPENDS_MEM_CPU].be = HOST_XNVME_BE;
+		dev->handles[OPENDS_MEM_CPU].be =
+		        d->fabrics ? FABRICS_XNVME_BE : HOST_XNVME_BE;
 	}
 	for (int i = 0; i < MAX_HANDLES; i++) {
 		h = &dev->handles[i];
@@ -622,6 +642,7 @@ open_device(struct driver *d, struct nvme_device *dev)
 			continue;
 		}
 		h->kind = (enum opends_mem_kind)i;
+		h->subnqn = d->fabrics ? dev->subnqn : NULL;
 		err = open_handle(d, dev, h);
 		if (err < 0) {
 			close_device(dev);
@@ -2147,6 +2168,30 @@ discover_devices(struct driver *d)
 	return 0;
 }
 
+static int
+fabrics_devices(struct driver *d)
+{
+	struct nvme_device *dev = &d->devices[0];
+	struct aisio_fabrics_target target;
+	int n_targets;
+	int err;
+
+	/* One target: rdma registers a buffer for one device, and mem_dev()
+	 * allocates through the first alone. */
+	err = opends_aisio_config_fabrics(&d->cfg, &target, 1, &n_targets);
+	if (err < 0) {
+		return err;
+	}
+	if (n_targets) {
+		snprintf(dev->dev_uri, sizeof(dev->dev_uri), "%s",
+		         target.traddr);
+		snprintf(dev->subnqn, sizeof(dev->subnqn), "%s", target.subnqn);
+	}
+	d->n_devices = n_targets;
+	d->fabrics = n_targets > 0;
+	return 0;
+}
+
 static void
 xal_close_leases(struct driver *d)
 {
@@ -2280,11 +2325,11 @@ opends_driver_open(void)
 	if (!d)
 		return opends_err(OPENDS_INTERNAL_ERROR);
 
-	if (opends_aisio_config_read(&d->cfg) < 0) {
+	if (opends_aisio_config_read(&d->cfg) < 0 || fabrics_devices(d) < 0) {
 		free(d);
 		return opends_err(OPENDS_FS_SETUP_ERROR);
 	}
-	if (discover_devices(d) < 0) {
+	if (!d->fabrics && discover_devices(d) < 0) {
 		free(d);
 		return opends_err(OPENDS_DEVICE_NOT_FOUND);
 	}

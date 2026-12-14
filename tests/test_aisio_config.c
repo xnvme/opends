@@ -295,6 +295,60 @@ test_mounts(void)
 	check(err < 0, "a mount longer than its buffer refused");
 }
 
+static int
+read_fabrics(struct aisio_config *cfg, int n_devices, const char *per_drive)
+{
+	struct aisio_fabrics_target t[1];
+	int err;
+	int n;
+
+	err = read_cfg(cfg, n_devices, per_drive);
+	if (err < 0) {
+		return err;
+	}
+	setenv("OPENDS_AISIO_FABRICS", "10.0.0.1:4420/nqn.a", 1);
+	err = opends_aisio_config_fabrics(cfg, t, 1, &n);
+	unsetenv("OPENDS_AISIO_FABRICS");
+	return err;
+}
+
+static void
+test_fabrics(void)
+{
+	struct aisio_fabrics_target t[2];
+	struct aisio_config cfg;
+	int err;
+	int n;
+
+	err = read_cfg(&cfg, 2, "gpu0=0,cpu0=2");
+	check(err == 0, "a CPU-only row to parse targets against");
+	unsetenv("OPENDS_AISIO_FABRICS");
+	err = opends_aisio_config_fabrics(&cfg, t, 2, &n);
+	check(err == 0 && n == 0, "no fabrics targets by default");
+	setenv("OPENDS_AISIO_FABRICS",
+	       "10.0.0.1:4420/nqn.a,10.0.0.2:4420/nqn.b", 1);
+	err = opends_aisio_config_fabrics(&cfg, t, 2, &n);
+	check(err == 0 && n == 2 && !strcmp(t[0].traddr, "10.0.0.1:4420") &&
+	              !strcmp(t[0].subnqn, "nqn.a") &&
+	              !strcmp(t[1].subnqn, "nqn.b"),
+	      "two fabrics targets, in order");
+	err = opends_aisio_config_fabrics(&cfg, t, 1, &n);
+	check(err < 0, "more targets than the driver takes refused");
+	setenv("OPENDS_AISIO_FABRICS", "10.0.0.1:4420", 1);
+	err = opends_aisio_config_fabrics(&cfg, t, 2, &n);
+	check(err < 0, "a target without a subsystem refused");
+	unsetenv("OPENDS_AISIO_FABRICS");
+
+	err = read_fabrics(&cfg, 2, "gpu0=0,cpu0=2");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_GPU] == 0 &&
+	              cfg.n_workers == 4,
+	      "fabrics: gpu0=0,cpu0=2 on two targets is four CPU workers");
+	err = read_fabrics(&cfg, 1, NULL);
+	check(err < 0, "fabrics: the default row refused");
+	err = read_fabrics(&cfg, 1, "gpu0=2,cpu0=2");
+	check(err < 0, "fabrics: GPU workers refused");
+}
+
 int
 main(void)
 {
@@ -302,6 +356,7 @@ main(void)
 	test_workers_per_drive();
 	test_cpu_workers();
 	test_cpu_only();
+	test_fabrics();
 	test_mounts();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
