@@ -2,7 +2,7 @@
 
 [xnvme.repository]
 remote = "https://github.com/xnvme/xnvme"
-ref = "060a7f656376afbb825bf5777a3607ec56cc5729"
+ref = "3d576bfad1262ec543c8a81e47d99661a392c571"
 
 [xal.repository]
 remote = "https://github.com/xnvme/xal"

@@ -208,6 +208,12 @@ OPENDS_API void opends_handle_deregister(opends_handle_t fh);
  * - OPENDS_DEVICE_NOT_FOUND: The GPU or NUMA node is not one the driver
  *   serves.
  * - OPENDS_INTERNAL_ERROR: That memory is exhausted.
+ *
+ * Known issue on ROCm. amdgpu moves the GPU memory of opends_mem_alloc to
+ * system memory, so reads into it land in host RAM, not in VRAM. Until
+ * xNVMe fixes that, allocate with hipMalloc and register the buffer with
+ * opends_buf_register. A registered buffer stays in VRAM when the
+ * controller is on uio_pci_generic.
  */
 enum opends_mem_kind {
 	OPENDS_MEM_GPU = 0, /* a GPU's memory */

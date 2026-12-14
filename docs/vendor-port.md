@@ -67,3 +67,14 @@ path of xNVMe v0.8.1 registers the range it is given, so there
 whole object, a multiple of 2 MiB. `configs/deps.toml` pins an xNVMe with
 the fix. The examples, the Python tests, the cuFile backend and the
 benchmarks are not built for ROCm.
+
+Not every buffer stays in the GPU. amdgpu keeps a buffer in VRAM only when
+each device it is imported for can reach the GPU over PCI. Otherwise
+amdgpu moves the buffer to system memory, and the controller reads into host RAM.
+xNVMe v0.8.1 imports a registered buffer on behalf of uPCIe's misc device,
+which is not a PCI device. The pinned xNVMe imports a registered buffer of
+the caller on behalf of the controller, when the controller is on
+`uio_pci_generic` with a DMA mask above 32 bits. GPU memory from
+`opends_mem_alloc` still moves, since uPCIe imports the heap that
+`opends_mem_alloc` allocates from on behalf of the misc device, and so does
+every buffer when the controller is on vfio.
