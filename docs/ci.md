@@ -167,19 +167,12 @@ The check proves that the ROCm build works and moves the right bytes. It
 says nothing about performance, and nothing in it has run on an AMD card.
 The tests call the CUDA API, so `tests/hip/cuda.h` gives HIP's calls the
 CUDA names.
-Every aisio test of `run_tests.py` runs except the Python one and the
-known issue below, and every step runs even after one has failed, so one
+Every aisio test of `run_tests.py` runs except the Python one and
+`register_large`, and every step runs even after one has failed, so one
 run shows all that fails.
 
-The check is not green yet, for a reason outside OpenDS: one
-`stream_write` case registers a buffer of 2 GiB, and the stream it creates
-next gets no memory. The guest's kernel, 7.3.0, counts a registered buffer
-twice against the VRAM of its process, which leaves nothing of 4 GiB.
-Linux counts it once since 16df12d7158f ("amdkfd: Fix memory availability
-double accounting of kfd pinned objects").
-
 The guest's amdgpu uses as much VRAM as the emulated GPU's aperture, 2 GiB
-in the rig's own config, where one `stream_write` case allocates 2 GiB at
+in the rig's own config, where one `stream_write` case needs 2 GiB at
 once. So the job starts rocjitsu with the aperture `vram_aperture_bytes`
 of `configs/rocm-guest-test.toml`, 4 GiB, and sets `vramlimit` of the
 guest's amdgpu to the same before the GPU is plugged. The two have to
@@ -188,8 +181,9 @@ not come up in the guest.
 
 `register_large` is a known issue and is not run. It allocates 8 GiB at
 once, and the GPU did not come up in the guest with an aperture of 8 GiB
-or of 16 GiB. `KNOWN_ISSUES` in `scripts/test_rocm.py` lists what is left out
-and why, and every run of the job shows it as a warning.
+or of 16 GiB. `KNOWN_ISSUES` in `scripts/test_rocm.py` lists what is left
+out or reduced and why, and every run of the job shows each entry as a
+warning.
 
 The job uses no device of the machine. The job takes a few minutes
 after the wait, once the images are there. The guest image, 6 GB, is

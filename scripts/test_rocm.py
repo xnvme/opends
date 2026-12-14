@@ -31,15 +31,18 @@ from _helpers import ROOT, fail, ok, run_cijoe
 NAME = "opends-test-rocm"
 IMAGE = "ghcr.io/xnvme/xnvme-devenv/host"
 RIG = "compute-node-emulated"
-# Every aisio test of run_tests.py but python, whose package loads CUDA, and the ones in KNOWN_ISSUES
+# Every aisio test of run_tests.py but python, whose package loads CUDA, and register_large
 TESTS = ["sync_read", "sync_read_raw_mode", "mt_read", "coherency",
          "sparse_read", "async_read", "async_read_busy_spin", "batch_read",
          "stream_read", "stream_read_busy_spin", "sync_write", "stream_write",
          "raw_block"]
-# TODO: run these too. Each is left out with what has to change first, and every run says so.
+# TODO: fix these. Each says what has to change first, and every run says so.
 KNOWN_ISSUES = {
-    "register_large": "it allocates 8 GiB at once, and the emulated GPU does not come up "
-                      "with a VRAM aperture that holds it (configs/rocm-guest-test.toml)",
+    "register_large": "is not run. It allocates 8 GiB at once, and the emulated GPU does not "
+                      "come up with a VRAM aperture that holds it (configs/rocm-guest-test.toml)",
+    "stream_write": "writes 1 GiB, not 2 GiB, in its many-rounds case. The guest's kernel counts "
+                    "a registered buffer twice against VRAM, and Linux counts it once since "
+                    "16df12d7158f (tests/test_stream_write_aisio.c)",
 }
 SKIPPED = "skipped (backend not available)"
 # The steps of tasks/rocm_guest.yaml that boot the guest, and the ones that make it ready
@@ -106,7 +109,7 @@ def on_machine(args):
             (ROOT / "configs" / f"{name}.toml").unlink(missing_ok=True)
         # an annotation on the run of a GitHub job, a line of the log elsewhere
         for test, why in KNOWN_ISSUES.items():
-            print(f"::warning title=test-rocm known issue::{test} is not run: {why}", flush=True)
+            print(f"::warning title=test-rocm known issue::{test} {why}", flush=True)
 
 
 def make_key():

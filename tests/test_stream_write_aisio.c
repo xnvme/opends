@@ -29,7 +29,14 @@
 #define ROUNDS_WRITE_SIZE (2 * 1024 * 1024 + 2 * PAGE + 300)
 #define ROUNDS_WRITE_OFF 100
 /* More rounds than a stream holds queued commands for. */
+#ifdef __HIP_PLATFORM_AMD__
+/* TODO: Back to 2 GiB when the guest kernel has 16df12d7158f ("amdkfd: Fix
+ * memory availability double accounting of kfd pinned objects"). Without it,
+ * a registered 2 GiB buffer uses all 4 GiB of the guest GPU. */
+#define MANY_ROUNDS_SIZE ((size_t)1 * 1024 * 1024 * 1024)
+#else
 #define MANY_ROUNDS_SIZE ((size_t)2 * 1024 * 1024 * 1024)
+#endif
 
 #define STREAM_FIXED                                                           \
 	(OPENDS_STREAM_FIXED_BUF_OFFSET | OPENDS_STREAM_FIXED_FILE_OFFSET |    \
