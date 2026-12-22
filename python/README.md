@@ -227,6 +227,23 @@ backend requires O_DIRECT, so it can be omitted unless overriding.
 The loader also looks in `../build/` relative to the package, so an
 in-tree `meson compile -C build` is picked up without installation.
 
+### The cuFile backend under PyTorch
+
+A PyTorch wheel brings a `libcufile.so.0` of its own (the `nvidia-cufile`
+package) and loads it at `import torch`. `libopends_cufile.so` asks the
+dynamic loader for `libcufile.so.0`, and the loader gives it the copy that
+is in the process already. So when a program imports `torch` first, the
+cuFile backend runs on the cuFile of the wheel and not on the one of the
+CUDA toolkit. The two can be different versions, and both read the same
+`cufile.json`.
+
+To run on the toolkit's copy, import `opends` before `torch`, or preload
+the copy:
+
+```sh
+LD_PRELOAD=/usr/local/cuda/lib64/libcufile.so.0 python app.py
+```
+
 ## Test
 
 ```sh
