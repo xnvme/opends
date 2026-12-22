@@ -16,8 +16,9 @@ to the kernel driver.
 """
 
 import argparse
+import sys
 
-from _helpers import ok, run_cijoe
+from _helpers import fail, ok, run_cijoe
 
 BACKENDS = ["ref", "cufile", "aisio"]
 TESTS_BY_BACKEND = {
@@ -50,7 +51,8 @@ def _steps_for(backends, tests):
         if t in TESTS_BY_BACKEND[b]
     ]
     if not selected:
-        return []
+        fail(f"backend {', '.join(backends)} has no test {', '.join(tests)}")
+        sys.exit(1)
     multi = MULTI_DEVICE if ("aisio", "multi_device") in selected else []
     selected = [s for s in selected if s != ("aisio", "multi_device")]
     if not selected:
