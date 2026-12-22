@@ -31,15 +31,20 @@ from _helpers import ROOT, fail, ok, run_cijoe
 NAME = "opends-test-rocm"
 IMAGE = "ghcr.io/xnvme/xnvme-devenv/host"
 RIG = "compute-node-emulated"
-# Every aisio test of run_tests.py but python, whose package loads CUDA, and register_large
-TESTS = ["sync_read", "sync_read_raw_mode", "mt_read", "coherency",
-         "sparse_read", "async_read", "async_read_busy_spin", "batch_read",
-         "stream_read", "stream_read_busy_spin", "sync_write", "stream_write",
+# Every aisio test of run_tests.py but python, whose package loads CUDA, and the ones that
+# KNOWN_ISSUES says are not run
+TESTS = ["sync_read", "sync_read_raw_mode", "sync_read_host", "mt_read", "coherency",
+         "coherency_no_admission", "sparse_read", "async_read",
+         "async_read_busy_spin", "batch_read", "stream_read", "stream_read_busy_spin",
+         "sync_write", "sync_write_host", "stream_write", "p2p_write",
          "raw_block"]
 # TODO: fix these. Each says what has to change first, and every run says so.
 KNOWN_ISSUES = {
     "register_large": "is not run. It allocates 8 GiB at once, and the emulated GPU does not "
                       "come up with a VRAM aperture that holds it (configs/rocm-guest-test.toml)",
+    "lease": "is not run. Its 1 GiB read takes more than its 30 s timeout on the guest's emulated "
+             "NVMe, which moves about 17 MB/s",
+    "multi_device": "is not run. The guest has one NVMe controller, and the test needs two",
     "stream_write": "writes 1 GiB, not 2 GiB, in its many-rounds case. The guest's kernel counts "
                     "a registered buffer twice against VRAM, and Linux counts it once since "
                     "16df12d7158f (tests/test_stream_write_aisio.c)",

@@ -167,9 +167,9 @@ The check proves that the ROCm build works and moves the right bytes. It
 says nothing about performance, and nothing in it has run on an AMD card.
 The tests call the CUDA API, so `tests/hip/cuda.h` gives HIP's calls the
 CUDA names.
-Every aisio test of `run_tests.py` runs except the Python one and
-`register_large`, and every step runs even after one has failed, so one
-run shows all that fails.
+Every aisio test of `run_tests.py` runs except the Python one,
+`register_large`, `lease` and `multi_device`, and every step runs even
+after one has failed, so one run shows all that fails.
 
 The guest's amdgpu uses as much VRAM as the emulated GPU's aperture, 2 GiB
 in the rig's own config, where one `stream_write` case needs 2 GiB at
