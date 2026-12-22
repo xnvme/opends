@@ -192,6 +192,10 @@ do, stop on such a drive.
   are GPU memory allocated with `cudaMalloc` and registered via
   `cuFileBufRegister`. Requires CUDA toolkit and the cuFile (GDS) library. Built
   conditionally when both are found.
+
+  NOTE: In a process that imports PyTorch before OpenDS, this backend runs on
+  the cuFile of the torch wheel and not on the toolkit's. See
+  [python/README.md](python/README.md#the-cufile-backend-under-pytorch).
 - **AiSIO** (`libopends_aisio`): PCIe P2P DMA between NVMe and GPU memory via
   [xNVMe](https://xnvme.io)'s `upcie-cuda` backend (no filesystem or kernel
   `nvme` driver in the read data path). Based on
