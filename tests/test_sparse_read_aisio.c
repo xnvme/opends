@@ -219,7 +219,7 @@ main(int argc, char **argv)
 	err = posix_memalign((void **)&want, 4096, 5 * MIB);
 	got = malloc(5 * MIB);
 	fill = malloc(5 * MIB);
-	gpu = opends_alloc(5 * MIB);
+	gpu = test_dev_alloc(5 * MIB);
 	if (err != 0 || !got || !fill || !gpu) {
 		fprintf(stderr, "allocation failed\n");
 		aisio_homi_teardown(&a);

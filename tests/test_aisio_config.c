@@ -85,8 +85,16 @@ stub_stage_stream(opends_accel_devptr_t desc, opends_accel_devptr_t turn,
 	return 0;
 }
 
+static bool
+stub_ptr_is_dev(const void *ptr)
+{
+	(void)ptr;
+	return true;
+}
+
 static struct opends_accel_ops stub_ops = {
         .load = stub_load,
+        .ptr_is_dev = stub_ptr_is_dev,
         .host_pin = stub_host_pin,
         .host_unpin = stub_host_unpin,
         .copy_to_dev_async = stub_copy_to_dev_async,
@@ -98,17 +106,17 @@ static struct opends_accel_ops stub_ops = {
 
 const struct opends_accel_ops *const opends_accel = &stub_ops;
 
-/* Read the configuration for a group of n_devices with the I/O threads as
- * given. NULL unsets the I/O threads. */
+/* Read the configuration for a group of n_devices with the worker setting
+ * as given. NULL unsets the worker setting. */
 static int
-read_cfg(struct aisio_config *cfg, int n_devices, const char *io_threads)
+read_cfg(struct aisio_config *cfg, int n_devices, const char *per_drive)
 {
 	int err;
 
-	if (io_threads) {
-		setenv("OPENDS_AISIO_IO_THREADS", io_threads, 1);
+	if (per_drive) {
+		setenv("OPENDS_AISIO_WORKERS_PER_DRIVE", per_drive, 1);
 	} else {
-		unsetenv("OPENDS_AISIO_IO_THREADS");
+		unsetenv("OPENDS_AISIO_WORKERS_PER_DRIVE");
 	}
 	err = opends_aisio_config_read(cfg);
 	if (err < 0) {
@@ -118,37 +126,155 @@ read_cfg(struct aisio_config *cfg, int n_devices, const char *io_threads)
 }
 
 static void
-test_io_threads(void)
+test_default(void)
 {
 	struct aisio_config cfg;
-	int first;
-	int second;
 	int err;
 
 	setenv("OPENDS_HOMI_MNT", "/mnt", 1);
 	unsetenv("OPENDS_AISIO_RAW_BLOCK");
 	unsetenv("OPENDS_AISIO_WRITE_BUFS");
+	unsetenv("OPENDS_AISIO_IO_THREADS");
 	err = read_cfg(&cfg, 1, NULL);
-	check(err == 0 && cfg.n_io_threads == 1, "default: one I/O thread");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_GPU] == 1 &&
+	              cfg.n_workers == 1 && cfg.gpu_ordinal == -1,
+	      "default: one worker for the current GPU");
 	err = read_cfg(&cfg, 3, NULL);
-	check(err == 0 && cfg.n_io_threads == 3,
-	      "default on three devices: one thread each");
-	first = opends_aisio_config_device_threads(&cfg, 0, 3);
-	second = opends_aisio_config_device_threads(&cfg, 2, 3);
-	check(err == 0 && first == 1 && second == 1,
-	      "three threads on three devices: one each");
-	err = read_cfg(&cfg, 2, "5");
-	check(err == 0 && cfg.n_io_threads == 5, "five threads on two devices");
-	first = opends_aisio_config_device_threads(&cfg, 0, 2);
-	second = opends_aisio_config_device_threads(&cfg, 1, 2);
-	check(err == 0 && first == 3 && second == 2,
-	      "five threads on two devices: three and two");
-	check(err == 0 && cfg.write_bufs == 20,
-	      "default: four write buffers for each thread");
-	err = read_cfg(&cfg, 3, "2");
-	check(err < 0, "fewer threads than devices refused");
-	err = read_cfg(&cfg, 16, NULL);
-	check(err < 0, "more devices than the most threads refused");
+	check(err == 0 && cfg.n_workers == 3,
+	      "default on three devices: one worker each");
+}
+
+static void
+test_workers_per_drive(void)
+{
+	struct aisio_config cfg;
+	int err;
+
+	err = read_cfg(&cfg, 2, "gpu0=3");
+	check(err == 0 && cfg.n_workers == 6 && cfg.gpu_ordinal == 0,
+	      "gpu0=3 on two devices: six workers");
+	check(err == 0 && cfg.write_bufs == 24,
+	      "default: four write buffers for each worker");
+	check(opends_aisio_config_gpu(&cfg, 0) == 0, "gpu0 on GPU 0 accepted");
+	check(opends_aisio_config_gpu(&cfg, 1) < 0, "gpu0 on GPU 1 refused");
+
+	err = read_cfg(&cfg, 1, "gpu=4");
+	check(err == 0 && cfg.n_workers == 4 && cfg.gpu_ordinal == -1,
+	      "gpu=4: four workers for the current GPU");
+	check(opends_aisio_config_gpu(&cfg, 1) == 0, "gpu on any GPU accepted");
+
+	err = read_cfg(&cfg, 1, "gpu0=16");
+	check(err == 0 && cfg.n_workers == 16, "16 workers on a drive");
+	err = read_cfg(&cfg, 1, "gpu0=17");
+	check(err < 0, "more than 16 workers on a drive refused");
+	err = read_cfg(&cfg, 1, "gpu0");
+	check(err < 0, "a key with no count refused");
+	err = read_cfg(&cfg, 1, "gpu0=0");
+	check(err < 0, "a value with no workers refused");
+	err = read_cfg(&cfg, 1, "gpux=1");
+	check(err < 0, "a malformed ordinal refused");
+	err = read_cfg(&cfg, 1, "disk=2");
+	check(err < 0, "an unknown key refused");
+}
+
+static void
+test_cpu_workers(void)
+{
+	struct aisio_config cfg;
+	int err;
+
+	err = read_cfg(&cfg, 2, NULL);
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_CPU] == 0 &&
+	              cfg.n_workers == 2,
+	      "CPU memory is off by default");
+	err = read_cfg(&cfg, 2, "gpu0=1,cpu0=2");
+	check(err == 0 && cfg.n_workers == 6,
+	      "gpu0=1,cpu0=2 on two devices: six workers");
+	err = read_cfg(&cfg, 1, "gpu0=3,cpu=1");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_CPU] == 1 &&
+	              cfg.n_workers == 4,
+	      "cpu alone is cpu0");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu0=0");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_CPU] == 0 &&
+	              cfg.n_workers == 2,
+	      "a count of zero gives the memory no workers");
+	err = read_cfg(&cfg, 1, "cpu0=2");
+	check(err < 0, "a value with no GPU key refused");
+	err = read_cfg(&cfg, 1, "gpu0=0,cpu0=0");
+	check(err < 0, "a value with no workers in both memories refused");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu1=2");
+	check(err < 0, "another node than cpu0 refused");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu0=16");
+	check(err == 0 && cfg.n_workers == 18, "16 CPU workers on a drive");
+	err = read_cfg(&cfg, 1, "gpu0=2,cpu0=17");
+	check(err < 0, "more than 16 CPU workers on a drive refused");
+}
+
+/* A driver without GPU workers reads no accelerator op, and ptr_is_dev is
+ * wanted only where both memories have workers. */
+static void
+test_cpu_only(void)
+{
+	struct opends_accel_ops saved = stub_ops;
+	struct aisio_config cfg;
+	int err;
+
+	err = read_cfg(&cfg, 2, "gpu0=0,cpu0=2");
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_GPU] == 0 &&
+	              cfg.workers_per_drive[OPENDS_MEM_CPU] == 2 &&
+	              cfg.n_workers == 4,
+	      "gpu0=0,cpu0=2 on two devices: four CPU workers");
+	err = read_cfg(&cfg, 1, "gpu=0,cpu=1");
+	check(err == 0 && cfg.n_workers == 1, "gpu=0 is a GPU key too");
+
+	memset(&stub_ops, 0, sizeof(stub_ops));
+	err = read_cfg(&cfg, 1, "gpu0=0,cpu0=2");
+	check(err == 0, "CPU workers alone need no accelerator op");
+	err = read_cfg(&cfg, 1, "gpu0=1");
+	check(err < 0, "GPU workers without their accelerator ops refused");
+
+	stub_ops = saved;
+	stub_ops.ptr_is_dev = NULL;
+	err = read_cfg(&cfg, 1, "gpu0=1,cpu0=2");
+	check(err < 0, "both memories without ptr_is_dev refused");
+	err = read_cfg(&cfg, 1, "gpu0=1");
+	check(err == 0, "GPU workers alone need no ptr_is_dev");
+	stub_ops = saved;
+}
+
+/* OPENDS_AISIO_IO_THREADS is the old setting, a total for the process. */
+static void
+test_io_threads(void)
+{
+	struct aisio_config cfg;
+	int err;
+
+	setenv("OPENDS_AISIO_IO_THREADS", "8", 1);
+	err = read_cfg(&cfg, 1, NULL);
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_GPU] == 8 &&
+	              cfg.n_workers == 8 && cfg.gpu_ordinal == -1,
+	      "IO_THREADS=8 on one device: eight workers");
+	err = read_cfg(&cfg, 2, NULL);
+	check(err == 0 && cfg.workers_per_drive[OPENDS_MEM_GPU] == 4 &&
+	              cfg.n_workers == 8,
+	      "IO_THREADS=8 on two devices: four each");
+	check(err == 0 && cfg.write_bufs == 32,
+	      "IO_THREADS=8: four write buffers for each worker");
+	err = read_cfg(&cfg, 3, NULL);
+	check(err < 0, "a total that does not divide refused");
+	setenv("OPENDS_AISIO_IO_THREADS", "2", 1);
+	err = read_cfg(&cfg, 4, NULL);
+	check(err < 0, "a total below the device count refused");
+	setenv("OPENDS_AISIO_IO_THREADS", "16", 1);
+	err = read_cfg(&cfg, 1, NULL);
+	check(err < 0, "a total above 15 refused");
+	setenv("OPENDS_AISIO_IO_THREADS", "8", 1);
+	err = read_cfg(&cfg, 2, "gpu0=4");
+	check(err == 0 && cfg.n_workers == 8 && cfg.gpu_ordinal == 0,
+	      "both settings in agreement accepted");
+	err = read_cfg(&cfg, 2, "gpu0=2");
+	check(err < 0, "both settings in disagreement refused");
+	unsetenv("OPENDS_AISIO_IO_THREADS");
 }
 
 /* The mount of device di of n_devices, "" when the device has none. first and
@@ -213,6 +339,10 @@ test_mounts(void)
 int
 main(void)
 {
+	test_default();
+	test_workers_per_drive();
+	test_cpu_workers();
+	test_cpu_only();
 	test_io_threads();
 	test_mounts();
 	if (failures) {

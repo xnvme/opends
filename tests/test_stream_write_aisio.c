@@ -29,7 +29,14 @@
 #define ROUNDS_WRITE_SIZE (2 * 1024 * 1024 + 2 * PAGE + 300)
 #define ROUNDS_WRITE_OFF 100
 /* More rounds than a stream holds queued commands for. */
+#ifdef __HIP_PLATFORM_AMD__
+/* TODO: Back to 2 GiB when the guest kernel has 16df12d7158f ("amdkfd: Fix
+ * memory availability double accounting of kfd pinned objects"). Without it,
+ * a registered 2 GiB buffer uses all 4 GiB of the guest GPU. */
+#define MANY_ROUNDS_SIZE ((size_t)1 * 1024 * 1024 * 1024)
+#else
 #define MANY_ROUNDS_SIZE ((size_t)2 * 1024 * 1024 * 1024)
+#endif
 
 #define STREAM_FIXED                                                           \
 	(OPENDS_STREAM_FIXED_BUF_OFFSET | OPENDS_STREAM_FIXED_FILE_OFFSET |    \
@@ -94,6 +101,10 @@ run_pass(struct aisio_homi *a, unsigned cu_flags, unsigned flags,
 	        .fd = a->fd,
 	        .submit_write = stream_submit_write,
 	        .mode_label = label,
+	        .buf_acquire = cuda_alloc_acquire,
+	        .buf_from_host = cuda_buf_from_host,
+	        .buf_to_host = cuda_buf_to_host,
+	        .buf_zero = cuda_buf_zero,
 	};
 	CUstream stream;
 	int failed;
@@ -149,7 +160,7 @@ stream_write_refused(const char *path, unsigned cu_flags, unsigned flags,
 {
 	const ssize_t want = -(ssize_t)OPENDS_DEVICE_DRIVER_ERROR;
 	opends_handle_t rfh = NULL;
-	void *gpu = opends_alloc(PAGE);
+	void *gpu = test_dev_alloc(PAGE);
 	char ro[PATH_MAX];
 	size_t sz = PAGE;
 	off_t fo = 0;
@@ -226,6 +237,10 @@ run_null_pass(struct aisio_homi *a, unsigned flags, const char *label)
 	        .stream = NULL,
 	        .submit_write = stream_submit_write,
 	        .mode_label = label,
+	        .buf_acquire = cuda_alloc_acquire,
+	        .buf_from_host = cuda_buf_from_host,
+	        .buf_to_host = cuda_buf_to_host,
+	        .buf_zero = cuda_buf_zero,
 	};
 	int failed;
 	int err;
@@ -299,7 +314,7 @@ stream_write_empty(struct aisio_homi *a, unsigned flags, const char *label)
 	off_t fo = 100;
 	off_t bo = 0;
 	ssize_t bytes = -77;
-	void *gpu = opends_alloc(PAGE);
+	void *gpu = test_dev_alloc(PAGE);
 	opends_error_t oerr;
 	CUstream stream;
 	struct stat st;
@@ -479,7 +494,7 @@ stream_write_rounds(struct aisio_homi *a, unsigned flags, const char *label)
 	if (err < 0) {
 		return 1;
 	}
-	gpu = opends_alloc(size);
+	gpu = test_dev_alloc(size);
 	image = calloc(1, span);
 	err = posix_memalign((void **)&host, PAGE, span);
 	if (err != 0) {
@@ -573,7 +588,7 @@ stream_write_late_values(struct aisio_homi *a, unsigned flags,
 	if (err < 0) {
 		return 1;
 	}
-	gpu = opends_alloc(alloc);
+	gpu = test_dev_alloc(alloc);
 	image = malloc(alloc);
 	err = posix_memalign((void **)&host, PAGE, 4 * PAGE);
 	if (err != 0) {
@@ -696,7 +711,7 @@ stream_write_plugged(struct aisio_homi *a)
 		return 1;
 	}
 
-	gpu = opends_alloc(total);
+	gpu = test_dev_alloc(total);
 	image = malloc(total);
 	err = posix_memalign((void **)&host, PAGE, total);
 	if (err != 0) {

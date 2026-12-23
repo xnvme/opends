@@ -13,6 +13,7 @@
 #include <string.h>
 
 #define ENV_MOUNT "OPENDS_HOMI_MNT"
+#define ENV_WORKERS_PER_DRIVE "OPENDS_AISIO_WORKERS_PER_DRIVE"
 #define ENV_IO_THREADS "OPENDS_AISIO_IO_THREADS"
 #define ENV_QUEUE_DEPTH "OPENDS_AISIO_QUEUE_DEPTH"
 #define ENV_CPU_MASK "OPENDS_AISIO_CPU_MASK"
@@ -26,15 +27,16 @@
 #define ENV_WRITE_BUF_MB "OPENDS_AISIO_WRITE_BUF_MB"
 #define ENV_WRITE_BUFS "OPENDS_AISIO_WRITE_BUFS"
 #define DEFAULT_HOMI_ID 1
-#define DEFAULT_IO_THREADS 1
+#define DEFAULT_GPU_WORKERS 1
+#define MAX_WORKERS_PER_MEM 16
 #define MAX_IO_THREADS 15
 #define DEFAULT_QUEUE_DEPTH 256
 #define MAX_QUEUE_DEPTH 1024
 
 /* The host DMA heap holds this process's own SQ/CQ rings and PRP lists, one set
- * per I/O thread. 256 MiB covers the largest configuration the knobs allow
- * (MAX_IO_THREADS queues at MAX_QUEUE_DEPTH). xNVMe would otherwise default to
- * 1 GiB, which does not multiply across the processes sharing the hugepages. */
+ * per worker. The workers grow with the drive count, so a large configuration
+ * has to raise it. xNVMe would otherwise default to 1 GiB, which does not
+ * multiply across the processes sharing the hugepages. */
 #define DEFAULT_HOST_HEAP_MB 256
 #define MAX_HEAP_MB (64 * 1024)
 #define DEFAULT_IDLE_SPIN_US 200
@@ -67,10 +69,138 @@ env_int(const char *name, int def, int lo, int hi, int *out)
 	return 0;
 }
 
+/* The memory that a key of OPENDS_AISIO_WORKERS_PER_DRIVE is for, with the
+ * ordinal behind the key in *ordinal, -1 when the key has none. */
+static int
+mem_from_key(const char *key, int *ordinal)
+{
+	char *tail;
+	int mem;
+
+	if (strncmp(key, "gpu", 3) == 0) {
+		mem = OPENDS_MEM_GPU;
+	} else if (strncmp(key, "cpu", 3) == 0) {
+		mem = OPENDS_MEM_CPU;
+	} else {
+		mem = -EINVAL;
+	}
+	if (mem >= 0 && key[3]) {
+		*ordinal = (int)strtol(key + 3, &tail, 10);
+		if (*tail || *ordinal < 0) {
+			mem = -EINVAL;
+		}
+	} else {
+		*ordinal = -1;
+	}
+	if (mem < 0) {
+		fprintf(stderr, "aisio: %s: unknown key \"%s\"\n",
+		        ENV_WORKERS_PER_DRIVE, key);
+	}
+	return mem;
+}
+
+/* OPENDS_AISIO_WORKERS_PER_DRIVE has the form "key=count,...", with the
+ * workers that every drive runs for the memory of each key. The value has
+ * to have a GPU key, with a count of 0 for a driver without GPU workers,
+ * and has to give some memory a worker. Unset, the current GPU gets
+ * DEFAULT_GPU_WORKERS and CPU memory none. */
+static int
+read_workers_per_drive(struct aisio_config *cfg)
+{
+	const char *spec = getenv(ENV_WORKERS_PER_DRIVE);
+	const char *p = spec;
+	bool gpu_named = false;
+
+	memset(cfg->workers_per_drive, 0, sizeof(cfg->workers_per_drive));
+	cfg->gpu_ordinal = -1;
+	cfg->workers_set = spec && spec[0];
+	if (!cfg->workers_set) {
+		cfg->workers_per_drive[OPENDS_MEM_GPU] = DEFAULT_GPU_WORKERS;
+		return 0;
+	}
+	while (*p) {
+		const char *end = strchr(p, ',');
+		const char *eq;
+		char key[16];
+		char *tail;
+		size_t klen;
+		int ordinal;
+		long val;
+		int mem;
+
+		if (!end) {
+			end = p + strlen(p);
+		}
+		eq = memchr(p, '=', (size_t)(end - p));
+		klen = eq ? (size_t)(eq - p) : 0;
+		if (!klen || klen >= sizeof(key)) {
+			fprintf(stderr,
+			        "aisio: %s: expected key=count at \"%.*s\"\n",
+			        ENV_WORKERS_PER_DRIVE, (int)(end - p), p);
+			return -EINVAL;
+		}
+		memcpy(key, p, klen);
+		key[klen] = '\0';
+		mem = mem_from_key(key, &ordinal);
+		if (mem < 0) {
+			return mem;
+		}
+		if (mem == OPENDS_MEM_CPU && ordinal > 0) {
+			fprintf(stderr,
+			        "aisio: %s: only cpu0 is served, not %s\n",
+			        ENV_WORKERS_PER_DRIVE, key);
+			return -EINVAL;
+		}
+		val = strtol(eq + 1, &tail, 10);
+		if (tail == eq + 1 || tail != end || val < 0 ||
+		    val > MAX_WORKERS_PER_MEM) {
+			fprintf(stderr,
+			        "aisio: %s: %s needs a count in [0, %d]\n",
+			        ENV_WORKERS_PER_DRIVE, key,
+			        MAX_WORKERS_PER_MEM);
+			return -EINVAL;
+		}
+		cfg->workers_per_drive[mem] = (int)val;
+		if (mem == OPENDS_MEM_GPU) {
+			cfg->gpu_ordinal = ordinal;
+			gpu_named = true;
+		}
+		p = *end ? end + 1 : end;
+	}
+	if (!gpu_named) {
+		fprintf(stderr,
+		        "aisio: %s needs a GPU key, with gpu0=0 for no GPU "
+		        "workers\n",
+		        ENV_WORKERS_PER_DRIVE);
+		return -EINVAL;
+	}
+	if (!cfg->workers_per_drive[OPENDS_MEM_GPU] &&
+	    !cfg->workers_per_drive[OPENDS_MEM_CPU]) {
+		fprintf(stderr, "aisio: %s gives no memory a worker\n",
+		        ENV_WORKERS_PER_DRIVE);
+		return -EINVAL;
+	}
+	return 0;
+}
+
+int
+opends_aisio_config_gpu(const struct aisio_config *cfg, int gpu_ordinal)
+{
+	if (cfg->gpu_ordinal >= 0 && cfg->gpu_ordinal != gpu_ordinal) {
+		fprintf(stderr,
+		        "aisio: %s: gpu%d is not the accelerator of the "
+		        "current context (gpu%d)\n",
+		        ENV_WORKERS_PER_DRIVE, cfg->gpu_ordinal, gpu_ordinal);
+		return -EINVAL;
+	}
+	return 0;
+}
+
 int
 opends_aisio_config_read(struct aisio_config *cfg)
 {
 	const char *mount;
+	int err;
 	int n;
 
 	if (env_int(ENV_HOMI_ID, DEFAULT_HOMI_ID, 0, INT_MAX, &n) < 0) {
@@ -78,11 +208,23 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	}
 	cfg->homi_id = (uint32_t)n;
 
-	/* 0 means not set, and opends_aisio_config_devices() picks */
+	err = read_workers_per_drive(cfg);
+	if (err < 0) {
+		return -EINVAL;
+	}
+	/* 0 means not set */
 	if (env_int(ENV_IO_THREADS, 0, 1, MAX_IO_THREADS, &n) < 0) {
 		return -EINVAL;
 	}
-	cfg->n_io_threads = n;
+	cfg->io_threads = n;
+	if (cfg->workers_per_drive[OPENDS_MEM_GPU] &&
+	    cfg->workers_per_drive[OPENDS_MEM_CPU] &&
+	    !opends_accel->ptr_is_dev) {
+		fprintf(stderr,
+		        "aisio: GPU and CPU workers together need ptr_is_dev, "
+		        "which the vendor ops table does not provide\n");
+		return -EINVAL;
+	}
 
 	if (env_int(ENV_QUEUE_DEPTH, DEFAULT_QUEUE_DEPTH, 1, MAX_QUEUE_DEPTH,
 	            &n) < 0) {
@@ -148,6 +290,11 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	}
 	cfg->write_bufs = n;
 
+	/* the rest is about the accelerator, which only GPU workers call */
+	if (!cfg->workers_per_drive[OPENDS_MEM_GPU]) {
+		return 0;
+	}
+
 	/* Every write stages through pinned buffers with async copies, and a
 	 * stream write with late parameters through the resident kernel. */
 	if (!opends_accel->load || !opends_accel->host_pin ||
@@ -184,45 +331,55 @@ opends_aisio_config_read(struct aisio_config *cfg)
 	return 0;
 }
 
-int
-opends_aisio_config_devices(struct aisio_config *cfg, int n_devices)
+/* OPENDS_AISIO_IO_THREADS, the old setting, is a total of GPU workers for
+ * the process. Every drive gets the same share of the total, and
+ * OPENDS_AISIO_WORKERS_PER_DRIVE has to give that share where both are set. */
+static int
+io_threads_apply(struct aisio_config *cfg, int n_devices)
 {
-	/* One worker per device at least, since a device with no worker cannot
-	 * be read. The threads are the total, not a per-device count. */
-	if (n_devices > MAX_IO_THREADS) {
-		fprintf(stderr,
-		        "aisio: %d devices need more I/O threads than the %d "
-		        "the driver starts at most\n",
-		        n_devices, MAX_IO_THREADS);
+	if (!cfg->io_threads) {
+		return 0;
+	}
+	if (cfg->workers_set) {
+		if (cfg->workers_per_drive[OPENDS_MEM_GPU] * n_devices ==
+		    cfg->io_threads) {
+			return 0;
+		}
+		fprintf(stderr, "aisio: %s=%d and %s disagree on %d devices\n",
+		        ENV_IO_THREADS, cfg->io_threads, ENV_WORKERS_PER_DRIVE,
+		        n_devices);
 		return -EINVAL;
 	}
-	if (!cfg->n_io_threads) {
-		cfg->n_io_threads = DEFAULT_IO_THREADS < n_devices
-		                            ? n_devices
-		                            : DEFAULT_IO_THREADS;
-	}
-	if (cfg->n_io_threads < n_devices) {
+	if (cfg->io_threads % n_devices) {
 		fprintf(stderr,
-		        "aisio: %s=%d leaves some of the %d devices without a "
-		        "worker\n",
-		        ENV_IO_THREADS, cfg->n_io_threads, n_devices);
+		        "aisio: %s=%d does not divide over %d devices, set "
+		        "%s\n",
+		        ENV_IO_THREADS, cfg->io_threads, n_devices,
+		        ENV_WORKERS_PER_DRIVE);
 		return -EINVAL;
 	}
-	if (!cfg->write_bufs) {
-		cfg->write_bufs =
-		        DEFAULT_WRITE_BUFS_PER_THREAD * cfg->n_io_threads;
-	}
+	cfg->workers_per_drive[OPENDS_MEM_GPU] = cfg->io_threads / n_devices;
 
 	return 0;
 }
 
 int
-opends_aisio_config_device_threads(const struct aisio_config *cfg, int di,
-                                   int n_devices)
+opends_aisio_config_devices(struct aisio_config *cfg, int n_devices)
 {
-	int base = cfg->n_io_threads / n_devices;
+	int gpu_workers;
 
-	return base + (di < cfg->n_io_threads % n_devices ? 1 : 0);
+	if (io_threads_apply(cfg, n_devices) < 0) {
+		return -EINVAL;
+	}
+	gpu_workers = cfg->workers_per_drive[OPENDS_MEM_GPU] * n_devices;
+	cfg->n_workers = gpu_workers +
+	                 cfg->workers_per_drive[OPENDS_MEM_CPU] * n_devices;
+	/* only a GPU source is staged */
+	if (!cfg->write_bufs) {
+		cfg->write_bufs = DEFAULT_WRITE_BUFS_PER_THREAD * gpu_workers;
+	}
+
+	return 0;
 }
 
 /* The mountpoint of a device is in a variable of its own: OPENDS_HOMI_MNT for

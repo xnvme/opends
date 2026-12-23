@@ -711,7 +711,7 @@ part_descriptor(struct env *e, int flags, const char *what, unsigned seed,
 	if (err < 0) {
 		return -1;
 	}
-	e->gpu = opends_alloc(PIECE);
+	e->gpu = test_dev_alloc(PIECE);
 	err = -1;
 	if (e->gpu) {
 		err = write_check(what, e, seed, PIECE, 0, land, BY_KERNEL);
@@ -808,7 +808,7 @@ main(int argc, char **argv)
 		unlink(e.clone);
 		return 1;
 	}
-	e.gpu = opends_alloc(IMAGE_SIZE);
+	e.gpu = test_dev_alloc(IMAGE_SIZE);
 	if (!e.gpu) {
 		fprintf(stderr, "allocation failed\n");
 		aisio_homi_teardown(&e.a);
