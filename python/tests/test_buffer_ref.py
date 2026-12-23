@@ -52,3 +52,12 @@ def test_bare_pointer_needs_a_size(driver, tmp_path):
         with pytest.raises(ValueError):
             f.write_sync(base)
         assert f.write_sync(base, size=4096) == 4096
+
+
+def test_alloc_names_the_memory(driver):
+    buf = opends.alloc(4096, mem_kind=opends.MEM_CPU)
+    assert len(buf) == 4096
+    buf.free()
+    with pytest.raises(opends.OpenDSError) as info:
+        opends.alloc(4096, mem_kind=opends.MEM_CPU, ordinal=1)
+    assert info.value.code is opends.ErrorCode.DEVICE_NOT_FOUND

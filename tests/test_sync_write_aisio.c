@@ -63,7 +63,7 @@ concurrent_first_writes(const char *path)
 	if (err < 0) {
 		return 1;
 	}
-	gpu = opends_alloc(FIRST_WRITE_SIZE);
+	gpu = test_dev_alloc(FIRST_WRITE_SIZE);
 	if (!gpu) {
 		fprintf(stderr, "[first writes] allocation failed\n");
 		aisio_homi_teardown(&a);
@@ -138,7 +138,7 @@ write_from_plain_thread(struct aisio_homi *a)
 	int err;
 
 	err = posix_memalign((void **)&host, PAGE, PAGE);
-	t.gpu = opends_alloc(PAGE);
+	t.gpu = test_dev_alloc(PAGE);
 	if (err != 0 || !t.gpu) {
 		fprintf(stderr, "[plain thread] allocation failed\n");
 		goto out;
@@ -206,7 +206,7 @@ write_behind_unaligned_write(struct aisio_homi *a)
 	opends_async_future_t fa, fb;
 	unsigned char *image = malloc(BEHIND_A_SIZE);
 	unsigned char *host = NULL;
-	void *gpu = opends_alloc(BEHIND_A_SIZE);
+	void *gpu = test_dev_alloc(BEHIND_A_SIZE);
 	opends_error_t oerr;
 	struct stat st;
 	int failed = 1;
@@ -321,8 +321,14 @@ main(int argc, char **argv)
 	        .stream = NULL,
 	        .submit_write = sync_submit_write,
 	        .mode_label = "sync",
+	        .buf_acquire = cuda_alloc_acquire,
+	        .buf_from_host = cuda_buf_from_host,
+	        .buf_to_host = cuda_buf_to_host,
+	        .buf_zero = cuda_buf_zero,
 	};
 	int failed = first + plain + run_write_homi_tests(&env);
+
+	failed += run_write_homi_tests_host(path, &env);
 
 	failed += write_behind_unaligned_write(&a);
 

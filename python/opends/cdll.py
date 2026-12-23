@@ -198,7 +198,12 @@ handle_register = _decl(
 )
 handle_deregister = _decl("opends_handle_deregister", None, [c_void_p])
 
-alloc = _decl("opends_alloc", c_void_p, [c_size_t])
+MEM_GPU = 0
+MEM_CPU = 1
+
+mem_alloc = _decl(
+    "opends_mem_alloc", DsError, [c_size_t, c_int, c_int, POINTER(c_void_p)]
+)
 free = _decl("opends_free", None, [c_void_p])
 
 buf_register = _decl(
