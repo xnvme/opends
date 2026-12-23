@@ -159,6 +159,8 @@ typedef void *opends_handle_t;
  * such submits with OPENDS_CONTEXT_MISMATCH.
  *
  * opends_use_count returns the number of registered file handles.
+ * opends_get_version returns the version of the OpenDS library and
+ * needs no open driver.
  * opends_driver_set_max_direct_io_size is forwarded to cuFile by the
  * cufile backend and ignored by ref and aisio.
  */

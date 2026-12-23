@@ -110,17 +110,12 @@ opends_driver_set_max_direct_io_size(size_t max_direct_io_size)
 opends_error_t
 opends_get_version(unsigned *major, unsigned *minor, unsigned *patch)
 {
-	CUfileDrvProps_t cu_props;
-	CUfileError_t err = cuFileDriverGetProperties(&cu_props);
-	if (err.err != CU_FILE_SUCCESS)
-		return from_cufile_error(err);
-
 	if (major)
-		*major = cu_props.nvfs.major_version;
+		*major = OPENDS_VERSION_MAJOR;
 	if (minor)
-		*minor = cu_props.nvfs.minor_version;
+		*minor = OPENDS_VERSION_MINOR;
 	if (patch)
-		*patch = 0;
+		*patch = OPENDS_VERSION_PATCH;
 	return opends_ok();
 }
 

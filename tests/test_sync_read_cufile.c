@@ -22,7 +22,16 @@ main(int argc, char **argv)
 		return 1;
 	}
 
-	opends_error_t err = opends_driver_open();
+	unsigned major = 0, minor = 0, patch = 0;
+	opends_error_t err = opends_get_version(&major, &minor, &patch);
+	if (err.err != OPENDS_SUCCESS || major != OPENDS_VERSION_MAJOR ||
+	    minor != OPENDS_VERSION_MINOR || patch != OPENDS_VERSION_PATCH) {
+		fprintf(stderr, "get_version: %s, %u.%u.%u\n",
+		        opends_op_status_error(err.err), major, minor, patch);
+		return 1;
+	}
+
+	err = opends_driver_open();
 	if (err.err != OPENDS_SUCCESS) {
 		fprintf(stderr, "driver_open: %s\n",
 		        opends_op_status_error(err.err));
