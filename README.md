@@ -349,15 +349,23 @@ path with `OPENDS_MEMORY_NOT_REGISTERED`, and a write through a read-only
 descriptor takes the kernel path, which refuses it.
 
 The application may also change the file through the registered descriptor
-itself. The driver sees a change by the file's size and ctime, and a read or
-a write that starts after it uses the new layout. A read in flight during it
-fails with `OPENDS_FS_SETUP_ERROR`, since the change may have freed the
-blocks it read. A write by DMA in flight during it fails the same way, after
-it may have written to those blocks: do not truncate or punch a file while a
-write to it is in flight. A change that moves neither size nor ctime is not
-seen, so a write by DMA after it can land on blocks the file no longer holds
-alone: a reflink copy taken from the registered descriptor, or a second
-change in the same timestamp tick as the one before.
+itself. The driver sees a change by the file's size and ctime, and a read or a
+write that starts after it uses the new layout, with the exceptions below. A
+read in flight during it fails with `OPENDS_FS_SETUP_ERROR`, since the change
+may have freed the blocks it read. A write by DMA in flight during it fails
+the same way, after it may have written to those blocks: do not truncate or
+punch a file while a write to it is in flight. A change that moves neither
+size nor ctime is not seen, so a write by DMA after it can land on blocks the
+file no longer holds alone: a reflink copy taken from the registered
+descriptor, or a second change in the same timestamp tick as the one before.
+
+The end of an `O_DIRECT` write of the application into a hole, or into an
+unwritten or shared extent, is not seen either: it changes the layout after
+the write has moved the ctime. If the driver maps the file during such a
+write, the next read or write by DMA can fail with `OPENDS_FS_SETUP_ERROR`,
+and a read can return what the range held before while a write through OpenDS
+goes through the kernel. Do not register the file during such a write, and
+have no read or write through OpenDS in flight on it.
 
 The source of a kernel-path write is copied out of GPU memory into a pinned
 buffer, on the user's stream for a stream write, and the I/O thread only

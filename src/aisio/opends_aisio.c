@@ -416,20 +416,26 @@ lease_extents(struct registered_file *h, struct opends_extent **out,
 	struct xal_extents *xe;
 	struct opends_extent *ex;
 	struct stat st;
+	uint32_t done;
 	int rc;
 
 	/* A write through the descriptor leaves the map behind. A release
 	 * finds that, and the acquire after it maps the file again; the lock
-	 * keeps another acquire from taking the old map meanwhile. */
+	 * keeps another acquire from taking the old map meanwhile. A write in
+	 * flight across the mapping changes extents after it with no later
+	 * ctime, so a completed write counts as a change too. */
 	pthread_mutex_lock(&h->lock);
+	done = __atomic_load_n(&h->wr_done, __ATOMIC_ACQUIRE);
 	if (h->writable && fstat(h->fd, &st) == 0 &&
 	    (st.st_size != h->size || st.st_ctim.tv_sec != h->ctime.tv_sec ||
-	     st.st_ctim.tv_nsec != h->ctime.tv_nsec)) {
+	     st.st_ctim.tv_nsec != h->ctime.tv_nsec ||
+	     done != h->map_wr_done)) {
 		rc = xal_extents_acquire(dev->xal, h->lease, &xe);
 		if (rc == 0) {
 			xal_extents_release(dev->xal, h->lease);
 			h->size = st.st_size;
 			h->ctime = st.st_ctim;
+			h->map_wr_done = done;
 		}
 	}
 	rc = xal_extents_acquire(dev->xal, h->lease, &xe);
