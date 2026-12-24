@@ -16,6 +16,7 @@
  *   writer_waits       a truncate during a read returns after the read
  *   write_during_read  a write through the handle lands during a read
  *   mixed_load         rounds of reads with writes in flight, one handle
+ *   read_after_write   a file mapped during a write is mapped again after it
  *   direct_write       the application writes through the descriptor
  *   writer_holds       a read waits for a writer, but not for ever
  *   queued_reads       a writer does not wait for a queue of reads
@@ -44,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -865,6 +867,108 @@ out:
 	return out;
 }
 
+#define AFTER_WRITE_ROUNDS 64
+
+/* Writes into an unwritten range, which the kernel carries, each read back
+ * once it is done. During each one, 4 KiB writes into written blocks go by DMA
+ * and have the file mapped. The write then changes the range to written with
+ * no later change of size or ctime. */
+static enum outcome
+case_read_after_write(const char *dir)
+{
+	const char *path = case_path(dir, "read_after_write");
+	int failed = 0, wrong = 0, dma = 0, during = 0, bad_dma = 0;
+	opends_async_future_t wf, df;
+	enum outcome out = BROKEN;
+	opends_handle_t fh = NULL;
+	struct stat before, st;
+	opends_error_t oerr;
+	void *src = NULL;
+	double t0;
+	ssize_t n;
+	off_t off;
+	int fd = -1;
+	int err;
+
+	err = write_direct(path, MIB, 0x58);
+	if (err < 0) {
+		goto out;
+	}
+	src = cuda_register_acquire(MIB);
+	fd = open(path, O_RDWR | O_DIRECT);
+	if (!src || fd < 0) {
+		goto out;
+	}
+	err = fallocate(fd, 0, (off_t)MIB, (off_t)(AFTER_WRITE_ROUNDS * MIB));
+	if (err < 0) {
+		goto out;
+	}
+	oerr = opends_handle_register(&fh, fd);
+	if (oerr.err != OPENDS_SUCCESS) {
+		fh = NULL;
+		goto out;
+	}
+	cudaMemset(src, 0xa5, MIB);
+	cudaDeviceSynchronize();
+
+	for (int round = 0; round < AFTER_WRITE_ROUNDS; round++) {
+		off = (off_t)((round + 1) * MIB);
+		if (fstat(fd, &before)) {
+			goto out;
+		}
+		t0 = now_s();
+		oerr = opends_async_write(fh, src, MIB, off, 0, &wf);
+		if (oerr.err != OPENDS_SUCCESS) {
+			goto out;
+		}
+		while (!__atomic_load_n(&wf.done, __ATOMIC_ACQUIRE) &&
+		       now_s() - t0 < READ_TIMEOUT_S) {
+			if (fstat(fd, &st)) {
+				await_read(&wf);
+				goto out;
+			}
+			oerr = opends_async_write(fh, src, BLK, 0, 0, &df);
+			if (oerr.err != OPENDS_SUCCESS) {
+				await_read(&wf);
+				goto out;
+			}
+			/* the call has the file mapped; a ctime that moved
+			 * says that the other write was under way */
+			during += (st.st_ctim.tv_sec != before.st_ctim.tv_sec ||
+			           st.st_ctim.tv_nsec !=
+			                   before.st_ctim.tv_nsec) &&
+			          !__atomic_load_n(&wf.done, __ATOMIC_ACQUIRE);
+			dma++;
+			bad_dma += await_read(&df) != (ssize_t)BLK;
+		}
+		if (await_read(&wf) != (ssize_t)MIB) {
+			goto out;
+		}
+		cuda_buf_zero(gpu, MIB);
+		n = aisio_read(fh, gpu, MIB, off);
+		if (n != (ssize_t)MIB) {
+			failed++;
+		} else if (count_bytes(gpu, MIB, 0xa5) != MIB) {
+			wrong++;
+		}
+	}
+	fprintf(stderr,
+	        "  %d reads: %d failed, %d returned wrong data; %d writes by "
+	        "DMA: %d failed, %d mapped the file during another\n",
+	        AFTER_WRITE_ROUNDS, failed, wrong, dma, bad_dma, during);
+	out = failed || wrong || bad_dma ? FAIL : during ? PASS : SKIPPED;
+out:
+	if (fh) {
+		opends_handle_deregister(fh);
+	}
+	if (fd >= 0) {
+		close(fd);
+	}
+	cuda_register_release(src);
+	unlink(path);
+	return out;
+}
+
 /* The application writes through the registered descriptor itself, in place
  * and past the end. The next reads through OpenDS return the new bytes. */
 static enum outcome
@@ -1139,6 +1243,7 @@ main(int argc, char **argv)
 	        {"writer_waits", case_writer_waits},
 	        {"write_during_read", case_write_during_read},
 	        {"mixed_load", case_mixed_load},
+	        {"read_after_write", case_read_after_write},
 	        {"direct_write", case_direct_write},
 	        {"writer_holds", case_writer_holds},
 	        {"queued_reads", case_queued_reads},
