@@ -92,9 +92,10 @@ struct registered_file {
 	struct registered_file *next;
 	struct registered_file **prevp;
 	struct xal_inode *lease; /* the file as attached to xal; NULL if raw */
-	/* size and ctime when the map was last checked; under lock */
+	/* size, ctime and wr_done when the map was last checked; under lock */
 	off_t size;
 	struct timespec ctime;
+	uint32_t map_wr_done;
 	pthread_mutex_t lock; /* orders the map again against acquires */
 	uint32_t wr_started;  /* writes through OpenDS: dispatched */
 	uint32_t wr_done;     /* and completed */
