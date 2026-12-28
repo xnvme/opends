@@ -1,0 +1,454 @@
+{
+ "schema_version": 1,
+ "job": "bench-file-transfer-nixl",
+ "generated": "2026-12-09T14:18:48+00:00",
+ "records_schema_version": 3,
+ "opends": {
+  "sha": "c771f1d034966caa0c28e53074d089109a861e0d",
+  "dirty": false
+ },
+ "deps": {
+  "xnvme": {
+   "sha": "d3925383aced4b510bb54b915b8128839034b9f4",
+   "ref": "v0.8.1",
+   "dirty": false
+  },
+  "xal": {
+   "sha": "19b581e059cdb84cdc98601f9787f2e2747810c3",
+   "ref": "v0.5.0",
+   "dirty": false
+  },
+  "fil": {
+   "sha": "1ba4ab0af7743e32932891df04c02c1504a04c49",
+   "ref": "v0.7.0",
+   "dirty": false
+  }
+ },
+ "env": {
+  "hostname": "swissknife",
+  "kernel": "6.8.0-117-generic",
+  "kernel_cmdline": "BOOT_IMAGE=/vmlinuz-6.8.0-117-generic root=/dev/mapper/ubuntu--vg-ubuntu--lv ro iommu=pt",
+  "cpu_model": "AMD Ryzen 5 5600X 6-Core Processor",
+  "cpu_governor": "schedutil",
+  "cuda": "13.4",
+  "nvme_bdf": "0000:01:00.0",
+  "nvme_model": "Samsung S4LV008[Pascal]",
+  "nvme_link": "16GT/s x4",
+  "fs": {
+   "meta-data": {
+    "meta-data": "/dev/nvme0n1",
+    "isize": "512",
+    "agcount": "4",
+    "agsize": "61047662",
+    "sectsz": "512",
+    "attr": "2",
+    "projid32bit": "1",
+    "crc": "1",
+    "finobt": "1",
+    "sparse": "1",
+    "rmapbt": "1",
+    "reflink": "1",
+    "bigtime": "1",
+    "inobtcount": "1",
+    "nrext64": "0"
+   },
+   "data": {
+    "bsize": "4096",
+    "blocks": "244190646",
+    "imaxpct": "25",
+    "sunit": "0",
+    "swidth": "0"
+   },
+   "naming": {
+    "bsize": "4096",
+    "ascii-ci": "0",
+    "ftype": "1"
+   },
+   "log": {
+    "bsize": "4096",
+    "blocks": "119233",
+    "version": "2",
+    "sectsz": "512",
+    "sunit": "0",
+    "lazy-count": "1"
+   },
+   "realtime": {
+    "extsz": "4096",
+    "blocks": "0",
+    "rtextents": "0"
+   }
+  },
+  "gpu_model": "NVIDIA RTX 2000 Ada Generation",
+  "hugepages_2m": 1024
+ },
+ "ci": {
+  "provider": "github",
+  "repository": "xnvme/opends",
+  "workflow": "ci",
+  "event": "pull_request",
+  "run_id": 48318341880,
+  "run_attempt": 1,
+  "job": "bench-file-transfer-nixl",
+  "pr": 85,
+  "head_sha": "9951115cff2d50b2c8f3627f3841be92618aba3c",
+  "base_sha": "e443c8fff60490de2874c13df22b78efa4afcec2",
+  "url": "https://github.com/xnvme/opends/actions/runs/48318341880/attempts/1"
+ },
+ "records": [
+  {
+   "leg": "file-transfer-nixl",
+   "run_timestamp": "2026-12-09T14:16:52+00:00",
+   "config": {
+    "backend": "nixl",
+    "dataset": "nixlbench",
+    "mode": "gds_read",
+    "plugin": "GDS",
+    "op": "read",
+    "batch_size": 8,
+    "pipeline_depth": 4,
+    "num_iter": 1008,
+    "large_blk_iter_ftr": 16,
+    "total_buffer_size": 2147483648,
+    "start_block_size": 65536,
+    "max_block_size": 16777216,
+    "nixl_sha": "781ea97ba1124eb4a36770bd402312355d74f1f2"
+   },
+   "result": {
+    "rows": [
+     {
+      "block_size": 65536,
+      "batch_size": 8,
+      "gb_per_s": 2.480299,
+      "avg_tx_us": 834.0,
+      "p99_tx_us": 902.0
+     },
+     {
+      "block_size": 131072,
+      "batch_size": 8,
+      "gb_per_s": 4.069365,
+      "avg_tx_us": 1018.5,
+      "p99_tx_us": 1181.0
+     },
+     {
+      "block_size": 262144,
+      "batch_size": 8,
+      "gb_per_s": 5.860711,
+      "avg_tx_us": 1416.3,
+      "p99_tx_us": 1654.0
+     },
+     {
+      "block_size": 524288,
+      "batch_size": 8,
+      "gb_per_s": 7.443989,
+      "avg_tx_us": 2235.8,
+      "p99_tx_us": 2419.0
+     },
+     {
+      "block_size": 1048576,
+      "batch_size": 8,
+      "gb_per_s": 7.424831,
+      "avg_tx_us": 4492.7,
+      "p99_tx_us": 5074.0
+     },
+     {
+      "block_size": 2097152,
+      "batch_size": 8,
+      "gb_per_s": 6.890342,
+      "avg_tx_us": 9494.2,
+      "p99_tx_us": 12964.0
+     },
+     {
+      "block_size": 4194304,
+      "batch_size": 8,
+      "gb_per_s": 6.468314,
+      "avg_tx_us": 20221.2,
+      "p99_tx_us": 27050.0
+     },
+     {
+      "block_size": 8388608,
+      "batch_size": 8,
+      "gb_per_s": 6.606566,
+      "avg_tx_us": 39695.6,
+      "p99_tx_us": 55029.0
+     },
+     {
+      "block_size": 16777216,
+      "batch_size": 8,
+      "gb_per_s": 7.155729,
+      "avg_tx_us": 73245.6,
+      "p99_tx_us": 78952.0
+     }
+    ]
+   },
+   "raw_log": "nixlbench_gds_read.log"
+  },
+  {
+   "leg": "file-transfer-nixl",
+   "run_timestamp": "2026-12-09T14:16:52+00:00",
+   "config": {
+    "backend": "nixl",
+    "dataset": "nixlbench",
+    "mode": "gds_write",
+    "plugin": "GDS",
+    "op": "write",
+    "batch_size": 8,
+    "pipeline_depth": 4,
+    "num_iter": 1008,
+    "large_blk_iter_ftr": 16,
+    "total_buffer_size": 2147483648,
+    "start_block_size": 65536,
+    "max_block_size": 16777216,
+    "nixl_sha": "781ea97ba1124eb4a36770bd402312355d74f1f2"
+   },
+   "result": {
+    "rows": [
+     {
+      "block_size": 65536,
+      "batch_size": 8,
+      "gb_per_s": 5.94054,
+      "avg_tx_us": 342.0,
+      "p99_tx_us": 456.0
+     },
+     {
+      "block_size": 131072,
+      "batch_size": 8,
+      "gb_per_s": 7.13394,
+      "avg_tx_us": 576.4,
+      "p99_tx_us": 584.0
+     },
+     {
+      "block_size": 262144,
+      "batch_size": 8,
+      "gb_per_s": 6.894004,
+      "avg_tx_us": 1203.2,
+      "p99_tx_us": 1387.0
+     },
+     {
+      "block_size": 524288,
+      "batch_size": 8,
+      "gb_per_s": 6.949257,
+      "avg_tx_us": 2396.6,
+      "p99_tx_us": 7239.0
+     },
+     {
+      "block_size": 1048576,
+      "batch_size": 8,
+      "gb_per_s": 6.988866,
+      "avg_tx_us": 4775.7,
+      "p99_tx_us": 9686.0
+     },
+     {
+      "block_size": 2097152,
+      "batch_size": 8,
+      "gb_per_s": 6.914592,
+      "avg_tx_us": 9453.1,
+      "p99_tx_us": 14592.0
+     },
+     {
+      "block_size": 4194304,
+      "batch_size": 8,
+      "gb_per_s": 6.898977,
+      "avg_tx_us": 18960.1,
+      "p99_tx_us": 23816.0
+     },
+     {
+      "block_size": 8388608,
+      "batch_size": 8,
+      "gb_per_s": 6.911902,
+      "avg_tx_us": 37861.0,
+      "p99_tx_us": 42866.0
+     },
+     {
+      "block_size": 16777216,
+      "batch_size": 8,
+      "gb_per_s": 6.988178,
+      "avg_tx_us": 75024.0,
+      "p99_tx_us": 80517.0
+     }
+    ]
+   },
+   "raw_log": "nixlbench_gds_write.log"
+  },
+  {
+   "leg": "file-transfer-nixl",
+   "run_timestamp": "2026-12-09T14:16:52+00:00",
+   "config": {
+    "backend": "nixl",
+    "dataset": "nixlbench",
+    "mode": "opends_read",
+    "plugin": "OPENDS",
+    "op": "read",
+    "batch_size": 8,
+    "pipeline_depth": 4,
+    "num_iter": 1008,
+    "large_blk_iter_ftr": 16,
+    "total_buffer_size": 2147483648,
+    "start_block_size": 65536,
+    "max_block_size": 16777216,
+    "nixl_sha": "781ea97ba1124eb4a36770bd402312355d74f1f2"
+   },
+   "result": {
+    "rows": [
+     {
+      "block_size": 65536,
+      "batch_size": 8,
+      "gb_per_s": 3.985628,
+      "avg_tx_us": 524.8,
+      "p99_tx_us": 618.0
+     },
+     {
+      "block_size": 131072,
+      "batch_size": 8,
+      "gb_per_s": 7.466918,
+      "avg_tx_us": 560.4,
+      "p99_tx_us": 570.0
+     },
+     {
+      "block_size": 262144,
+      "batch_size": 8,
+      "gb_per_s": 7.471695,
+      "avg_tx_us": 1120.6,
+      "p99_tx_us": 1127.0
+     },
+     {
+      "block_size": 524288,
+      "batch_size": 8,
+      "gb_per_s": 7.463491,
+      "avg_tx_us": 2244.1,
+      "p99_tx_us": 2397.0
+     },
+     {
+      "block_size": 1048576,
+      "batch_size": 8,
+      "gb_per_s": 7.465217,
+      "avg_tx_us": 4487.7,
+      "p99_tx_us": 4650.0
+     },
+     {
+      "block_size": 2097152,
+      "batch_size": 8,
+      "gb_per_s": 6.900058,
+      "avg_tx_us": 9570.1,
+      "p99_tx_us": 13985.0
+     },
+     {
+      "block_size": 4194304,
+      "batch_size": 8,
+      "gb_per_s": 7.062675,
+      "avg_tx_us": 18532.7,
+      "p99_tx_us": 19887.0
+     },
+     {
+      "block_size": 8388608,
+      "batch_size": 8,
+      "gb_per_s": 7.167988,
+      "avg_tx_us": 36575.6,
+      "p99_tx_us": 38130.0
+     },
+     {
+      "block_size": 16777216,
+      "batch_size": 8,
+      "gb_per_s": 7.257229,
+      "avg_tx_us": 72193.4,
+      "p99_tx_us": 75674.0
+     }
+    ]
+   },
+   "raw_log": "nixlbench_opends_read.log"
+  },
+  {
+   "leg": "file-transfer-nixl",
+   "run_timestamp": "2026-12-09T14:16:52+00:00",
+   "config": {
+    "backend": "nixl",
+    "dataset": "nixlbench",
+    "mode": "opends_write",
+    "plugin": "OPENDS",
+    "op": "write",
+    "batch_size": 8,
+    "pipeline_depth": 4,
+    "num_iter": 1008,
+    "large_blk_iter_ftr": 16,
+    "total_buffer_size": 2147483648,
+    "start_block_size": 65536,
+    "max_block_size": 16777216,
+    "nixl_sha": "781ea97ba1124eb4a36770bd402312355d74f1f2"
+   },
+   "result": {
+    "rows": [
+     {
+      "block_size": 65536,
+      "batch_size": 8,
+      "gb_per_s": 5.967843,
+      "avg_tx_us": 301.1,
+      "p99_tx_us": 686.0
+     },
+     {
+      "block_size": 131072,
+      "batch_size": 8,
+      "gb_per_s": 7.083786,
+      "avg_tx_us": 541.4,
+      "p99_tx_us": 704.0
+     },
+     {
+      "block_size": 262144,
+      "batch_size": 8,
+      "gb_per_s": 6.86519,
+      "avg_tx_us": 1172.9,
+      "p99_tx_us": 1275.0
+     },
+     {
+      "block_size": 524288,
+      "batch_size": 8,
+      "gb_per_s": 6.939459,
+      "avg_tx_us": 2367.0,
+      "p99_tx_us": 7263.0
+     },
+     {
+      "block_size": 1048576,
+      "batch_size": 8,
+      "gb_per_s": 6.969298,
+      "avg_tx_us": 4761.7,
+      "p99_tx_us": 9759.0
+     },
+     {
+      "block_size": 2097152,
+      "batch_size": 8,
+      "gb_per_s": 6.906144,
+      "avg_tx_us": 9441.0,
+      "p99_tx_us": 14200.0
+     },
+     {
+      "block_size": 4194304,
+      "batch_size": 8,
+      "gb_per_s": 6.917534,
+      "avg_tx_us": 18904.1,
+      "p99_tx_us": 23737.0
+     },
+     {
+      "block_size": 8388608,
+      "batch_size": 8,
+      "gb_per_s": 6.975927,
+      "avg_tx_us": 37535.2,
+      "p99_tx_us": 42483.0
+     },
+     {
+      "block_size": 16777216,
+      "batch_size": 8,
+      "gb_per_s": 6.998775,
+      "avg_tx_us": 74871.3,
+      "p99_tx_us": 80334.0
+     }
+    ]
+   },
+   "raw_log": "nixlbench_opends_write.log"
+  }
+ ],
+ "logs": {
+  "file-transfer-nixl/nixlbench_gds_read.log": "gpu_link_before=P0, 4, 4\nWARNING: Adjusting num_iter to 1008 to allow equal distribution to 1 threads\nWARNING: Adjusting warmup_iter to 112 to allow equal distribution to 1 threads\nUsing null runtime for storage backend without ETCD\nGDS backend\nGDS batch pool size: 32\nGDS batch limit: 128\nWaiting for all processes to start... (expecting 1 total: 1 initiators and 1 targets)\nAll processes are ready to proceed\nCreating file: /mnt/datasets/opends_tests/nixlbench_gds_test_file_initiator_0\nFile /mnt/datasets/opends_tests/nixlbench_gds_test_file_initiator_0 does not exist, will be created.\nnixlbench: SG mode \ufffd\ufffd\ufffd set NEURON_RT_NUM_CORES=1\n****************************************************************************************************************************************************************\nNIXLBench Configuration\n****************************************************************************************************************************************************************\nRuntime (--runtime_type=[ETCD,ASIO])                        : ETCD\nETCD Endpoint                                               : disabled (storage backend)\nWorker type (--worker_type=[nixl,nvshmem])                  : nixl\nBackend (--backend=[UCX,GDS,GDS_MT,OPENDS,AIS,POSIX,MOONCAKE,HF3FS,OBJ,REDIS,GUSLI,AZURE_BLOB,DOCA_MEMOS,DAOS]): GDS\nEnable pt (--enable_pt=[0,1])                               : 0\nProgress threads (--progress_threads=N)                     : 0\nDevice list (--device_list=dev1,dev2,...)                   : all\nEnable VMM (--enable_vmm=[0,1])                             : 0\nVMM GPUDirect RDMA capable (--vmm_gdr_capable=[0,1])        : 1\nVMM locality domain (--use_localized=[-1,0,1])              : -1\nRecreate xfer each iteration (--recreate_xfer=[0,1])        : 0\nRe-register memory each iteration (--reregister_mem=[0,1])  : 0\nPrepared xfer (prep+make) (--prepared_xfer=[0,1])           : 0\nPipeline depth (--pipeline_depth=N)                         : 4\nUse hugepages (--use_hugepages=[0,1])                       : 0\nGDS batch pool size (--gds_batch_pool_size=N)               : 32\nGDS batch limit (--gds_batch_limit=N)                       : 128\nfilepath (--filepath=path)                                  : /mnt/datasets/opends_tests\nfilenames (--filenames=filename1,filename2,...)             : \nNumber of files (--num_files=N)                             : 1\nStorage enable direct (--storage_enable_direct=[0,1])       : 1\nRandomize location mode (--randomize_location_mode=[none, blockaligned, bytealigned]): none\nInitiator seg type (--initiator_seg_type=[DRAM,VRAM])       : VRAM\nTarget seg type (--target_seg_type=[DRAM,VRAM])             : DRAM\nScheme (--scheme=[pairwise,manytoone,onetomany,tp])         : pairwise\nMode (--mode=[SG,MG])                                       : SG\nOp type (--op_type=[READ,WRITE,QUERY])                      : READ\nCheck consistency (--check_consistency=[0,1])               : 1\nTotal buffer size (--total_buffer_size=N)                   : 2147483648\nNum initiator dev (--num_initiator_dev=N)                   : 1\nNum target dev (--num_target_dev=N)                         : 1\nStart block size (--start_block_size=N)                     : 65536\nMax block size (--max_block_size=N)                         : 16777216\nStart batch size (--start_batch_size=N)                     : 8\nMax batch size (--max_batch_size=N)                         : 8\nBatch repeat (--batch_repeat=N)                             : 1\nNum iter (--num_iter=N)                                     : 1008\nWarmup iter (--warmup_iter=N)                               : 112\nLarge block iter factor (--large_blk_iter_ftr=N)            : 16\nNum threads (--num_threads=N)                               : 1\nUse Device API (--use_device_api=[0,1])                     : 0\n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n\nBlock Size (B)      Batch Size     B/W (GB/Sec)   Avg Lat. (us)  Avg Prep (us)  P99 Prep (us)  Avg Post (us)  P99 Post (us)  Avg Tx (us)    P99 Tx (us)    \n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n65536               8              2.480299       26.4           1.8            4.0            10.0           20.0           834.0          902.0          \n131072              8              4.069365       32.2           1.5            3.0            10.5           21.0           1018.5         1181.0         \n262144              8              5.860711       44.7           1.5            3.0            11.8           28.0           1416.3         1654.0         \n524288              8              7.443989       70.4           1.0            2.0            14.5           38.0           2235.8         2419.0         \n1048576             8              7.424831       141.2          1.5            3.0            19.6           59.0           4492.7         5074.0         \n2097152             8              6.890342       304.4          0.8            2.0            30.8           104.0          9494.2         12964.0        \n4194304             8              6.468314       648.4          1.8            3.0            52.6           193.0          20221.2        27050.0        \n8388608             8              6.606566       1269.7         1.0            3.0            96.3           361.0          39695.6        55029.0        \n16777216            8              7.155729       2344.6         1.2            3.0            7.7            11.0           73245.6        78952.0        \ngpu_link_after=P0, 4, 4\n",
+  "file-transfer-nixl/nixlbench_gds_write.log": "gpu_link_before=P0, 4, 4\nWARNING: Adjusting num_iter to 1008 to allow equal distribution to 1 threads\nWARNING: Adjusting warmup_iter to 112 to allow equal distribution to 1 threads\nUsing null runtime for storage backend without ETCD\nGDS backend\nGDS batch pool size: 32\nGDS batch limit: 128\nWaiting for all processes to start... (expecting 1 total: 1 initiators and 1 targets)\nAll processes are ready to proceed\nCreating file: /mnt/datasets/opends_tests/nixlbench_gds_test_file_initiator_0\nnixlbench: SG mode \ufffd\ufffd\ufffd set NEURON_RT_NUM_CORES=1\n****************************************************************************************************************************************************************\nNIXLBench Configuration\n****************************************************************************************************************************************************************\nRuntime (--runtime_type=[ETCD,ASIO])                        : ETCD\nETCD Endpoint                                               : disabled (storage backend)\nWorker type (--worker_type=[nixl,nvshmem])                  : nixl\nBackend (--backend=[UCX,GDS,GDS_MT,OPENDS,AIS,POSIX,MOONCAKE,HF3FS,OBJ,REDIS,GUSLI,AZURE_BLOB,DOCA_MEMOS,DAOS]): GDS\nEnable pt (--enable_pt=[0,1])                               : 0\nProgress threads (--progress_threads=N)                     : 0\nDevice list (--device_list=dev1,dev2,...)                   : all\nEnable VMM (--enable_vmm=[0,1])                             : 0\nVMM GPUDirect RDMA capable (--vmm_gdr_capable=[0,1])        : 1\nVMM locality domain (--use_localized=[-1,0,1])              : -1\nRecreate xfer each iteration (--recreate_xfer=[0,1])        : 0\nRe-register memory each iteration (--reregister_mem=[0,1])  : 0\nPrepared xfer (prep+make) (--prepared_xfer=[0,1])           : 0\nPipeline depth (--pipeline_depth=N)                         : 4\nUse hugepages (--use_hugepages=[0,1])                       : 0\nGDS batch pool size (--gds_batch_pool_size=N)               : 32\nGDS batch limit (--gds_batch_limit=N)                       : 128\nfilepath (--filepath=path)                                  : /mnt/datasets/opends_tests\nfilenames (--filenames=filename1,filename2,...)             : \nNumber of files (--num_files=N)                             : 1\nStorage enable direct (--storage_enable_direct=[0,1])       : 1\nRandomize location mode (--randomize_location_mode=[none, blockaligned, bytealigned]): none\nInitiator seg type (--initiator_seg_type=[DRAM,VRAM])       : VRAM\nTarget seg type (--target_seg_type=[DRAM,VRAM])             : DRAM\nScheme (--scheme=[pairwise,manytoone,onetomany,tp])         : pairwise\nMode (--mode=[SG,MG])                                       : SG\nOp type (--op_type=[READ,WRITE,QUERY])                      : WRITE\nCheck consistency (--check_consistency=[0,1])               : 1\nTotal buffer size (--total_buffer_size=N)                   : 2147483648\nNum initiator dev (--num_initiator_dev=N)                   : 1\nNum target dev (--num_target_dev=N)                         : 1\nStart block size (--start_block_size=N)                     : 65536\nMax block size (--max_block_size=N)                         : 16777216\nStart batch size (--start_batch_size=N)                     : 8\nMax batch size (--max_batch_size=N)                         : 8\nBatch repeat (--batch_repeat=N)                             : 1\nNum iter (--num_iter=N)                                     : 1008\nWarmup iter (--warmup_iter=N)                               : 112\nLarge block iter factor (--large_blk_iter_ftr=N)            : 16\nNum threads (--num_threads=N)                               : 1\nUse Device API (--use_device_api=[0,1])                     : 0\n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n\nBlock Size (B)      Batch Size     B/W (GB/Sec)   Avg Lat. (us)  Avg Prep (us)  P99 Prep (us)  Avg Post (us)  P99 Post (us)  Avg Tx (us)    P99 Tx (us)    \n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n65536               8              5.940540       11.0           2.0            3.0            10.3           25.0           342.0          456.0          \n131072              8              7.133940       18.4           1.2            2.0            10.5           21.0           576.4          584.0          \n262144              8              6.894004       38.0           1.2            2.0            11.7           29.0           1203.2         1387.0         \n524288              8              6.949257       75.4           1.2            2.0            13.9           39.0           2396.6         7239.0         \n1048576             8              6.988866       150.0          1.2            2.0            18.2           53.0           4775.7         9686.0         \n2097152             8              6.914592       303.3          1.5            2.0            27.9           95.0           9453.1         14592.0        \n4194304             8              6.898977       608.0          1.0            2.0            47.2           168.0          18960.1        23816.0        \n8388608             8              6.911902       1213.6         1.2            2.0            82.7           311.0          37861.0        42866.0        \n16777216            8              6.988178       2400.8         2.5            7.0            9.1            17.0           75024.0        80517.0        \ngpu_link_after=P0, 4, 4\n",
+  "file-transfer-nixl/nixlbench_opends_read.log": "gpu_link_before=P0, 4, 4\nWARNING: Adjusting num_iter to 1008 to allow equal distribution to 1 threads\nWARNING: Adjusting warmup_iter to 112 to allow equal distribution to 1 threads\nUsing null runtime for storage backend without ETCD\nOPENDS backend\nOPENDS num threads: 4\nWaiting for all processes to start... (expecting 1 total: 1 initiators and 1 targets)\nAll processes are ready to proceed\nCreating file: /mnt/datasets/opends_tests/nixlbench_opends_test_file_initiator_0\nFile /mnt/datasets/opends_tests/nixlbench_opends_test_file_initiator_0 does not exist, will be created.\nnixlbench: SG mode \ufffd\ufffd\ufffd set NEURON_RT_NUM_CORES=1\n****************************************************************************************************************************************************************\nNIXLBench Configuration\n****************************************************************************************************************************************************************\nRuntime (--runtime_type=[ETCD,ASIO])                        : ETCD\nETCD Endpoint                                               : disabled (storage backend)\nWorker type (--worker_type=[nixl,nvshmem])                  : nixl\nBackend (--backend=[UCX,GDS,GDS_MT,OPENDS,AIS,POSIX,MOONCAKE,HF3FS,OBJ,REDIS,GUSLI,AZURE_BLOB,DOCA_MEMOS,DAOS]): OPENDS\nEnable pt (--enable_pt=[0,1])                               : 0\nProgress threads (--progress_threads=N)                     : 0\nDevice list (--device_list=dev1,dev2,...)                   : all\nEnable VMM (--enable_vmm=[0,1])                             : 0\nVMM GPUDirect RDMA capable (--vmm_gdr_capable=[0,1])        : 1\nVMM locality domain (--use_localized=[-1,0,1])              : -1\nRecreate xfer each iteration (--recreate_xfer=[0,1])        : 0\nRe-register memory each iteration (--reregister_mem=[0,1])  : 0\nPrepared xfer (prep+make) (--prepared_xfer=[0,1])           : 0\nPipeline depth (--pipeline_depth=N)                         : 4\nUse hugepages (--use_hugepages=[0,1])                       : 0\nOpenDS Number of threads (--opends_num_threads=N)           : 4\nOpenDS Max request size (--opends_max_request_size=N)       : 0\nfilepath (--filepath=path)                                  : /mnt/datasets/opends_tests\nfilenames (--filenames=filename1,filename2,...)             : \nNumber of files (--num_files=N)                             : 1\nStorage enable direct (--storage_enable_direct=[0,1])       : 1\nRandomize location mode (--randomize_location_mode=[none, blockaligned, bytealigned]): none\nInitiator seg type (--initiator_seg_type=[DRAM,VRAM])       : VRAM\nTarget seg type (--target_seg_type=[DRAM,VRAM])             : DRAM\nScheme (--scheme=[pairwise,manytoone,onetomany,tp])         : pairwise\nMode (--mode=[SG,MG])                                       : SG\nOp type (--op_type=[READ,WRITE,QUERY])                      : READ\nCheck consistency (--check_consistency=[0,1])               : 1\nTotal buffer size (--total_buffer_size=N)                   : 2147483648\nNum initiator dev (--num_initiator_dev=N)                   : 1\nNum target dev (--num_target_dev=N)                         : 1\nStart block size (--start_block_size=N)                     : 65536\nMax block size (--max_block_size=N)                         : 16777216\nStart batch size (--start_batch_size=N)                     : 8\nMax batch size (--max_batch_size=N)                         : 8\nBatch repeat (--batch_repeat=N)                             : 1\nNum iter (--num_iter=N)                                     : 1008\nWarmup iter (--warmup_iter=N)                               : 112\nLarge block iter factor (--large_blk_iter_ftr=N)            : 16\nNum threads (--num_threads=N)                               : 1\nUse Device API (--use_device_api=[0,1])                     : 0\n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n\nBlock Size (B)      Batch Size     B/W (GB/Sec)   Avg Lat. (us)  Avg Prep (us)  P99 Prep (us)  Avg Post (us)  P99 Post (us)  Avg Tx (us)    P99 Tx (us)    \n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n65536               8              3.985628       16.4           1.2            3.0            0.3            1.0            524.8          618.0          \n131072              8              7.466918       17.6           1.0            2.0            0.4            1.0            560.4          570.0          \n262144              8              7.471695       35.1           1.2            2.0            0.4            1.0            1120.6         1127.0         \n524288              8              7.463491       70.2           0.5            2.0            0.4            1.0            2244.1         2397.0         \n1048576             8              7.465217       140.5          1.2            2.0            0.4            1.0            4487.7         4650.0         \n2097152             8              6.900058       303.9          0.5            1.0            0.4            1.0            9570.1         13985.0        \n4194304             8              7.062675       593.9          0.2            1.0            0.6            1.0            18532.7        19887.0        \n8388608             8              7.167988       1170.3         1.2            2.0            0.4            1.0            36575.6        38130.0        \n16777216            8              7.257229       2311.8         0.8            1.0            0.5            1.0            72193.4        75674.0        \ngpu_link_after=P0, 4, 4\n",
+  "file-transfer-nixl/nixlbench_opends_write.log": "gpu_link_before=P0, 4, 4\nWARNING: Adjusting num_iter to 1008 to allow equal distribution to 1 threads\nWARNING: Adjusting warmup_iter to 112 to allow equal distribution to 1 threads\nUsing null runtime for storage backend without ETCD\nOPENDS backend\nOPENDS num threads: 4\nWaiting for all processes to start... (expecting 1 total: 1 initiators and 1 targets)\nAll processes are ready to proceed\nCreating file: /mnt/datasets/opends_tests/nixlbench_opends_test_file_initiator_0\nnixlbench: SG mode \ufffd\ufffd\ufffd set NEURON_RT_NUM_CORES=1\n****************************************************************************************************************************************************************\nNIXLBench Configuration\n****************************************************************************************************************************************************************\nRuntime (--runtime_type=[ETCD,ASIO])                        : ETCD\nETCD Endpoint                                               : disabled (storage backend)\nWorker type (--worker_type=[nixl,nvshmem])                  : nixl\nBackend (--backend=[UCX,GDS,GDS_MT,OPENDS,AIS,POSIX,MOONCAKE,HF3FS,OBJ,REDIS,GUSLI,AZURE_BLOB,DOCA_MEMOS,DAOS]): OPENDS\nEnable pt (--enable_pt=[0,1])                               : 0\nProgress threads (--progress_threads=N)                     : 0\nDevice list (--device_list=dev1,dev2,...)                   : all\nEnable VMM (--enable_vmm=[0,1])                             : 0\nVMM GPUDirect RDMA capable (--vmm_gdr_capable=[0,1])        : 1\nVMM locality domain (--use_localized=[-1,0,1])              : -1\nRecreate xfer each iteration (--recreate_xfer=[0,1])        : 0\nRe-register memory each iteration (--reregister_mem=[0,1])  : 0\nPrepared xfer (prep+make) (--prepared_xfer=[0,1])           : 0\nPipeline depth (--pipeline_depth=N)                         : 4\nUse hugepages (--use_hugepages=[0,1])                       : 0\nOpenDS Number of threads (--opends_num_threads=N)           : 4\nOpenDS Max request size (--opends_max_request_size=N)       : 0\nfilepath (--filepath=path)                                  : /mnt/datasets/opends_tests\nfilenames (--filenames=filename1,filename2,...)             : \nNumber of files (--num_files=N)                             : 1\nStorage enable direct (--storage_enable_direct=[0,1])       : 1\nRandomize location mode (--randomize_location_mode=[none, blockaligned, bytealigned]): none\nInitiator seg type (--initiator_seg_type=[DRAM,VRAM])       : VRAM\nTarget seg type (--target_seg_type=[DRAM,VRAM])             : DRAM\nScheme (--scheme=[pairwise,manytoone,onetomany,tp])         : pairwise\nMode (--mode=[SG,MG])                                       : SG\nOp type (--op_type=[READ,WRITE,QUERY])                      : WRITE\nCheck consistency (--check_consistency=[0,1])               : 1\nTotal buffer size (--total_buffer_size=N)                   : 2147483648\nNum initiator dev (--num_initiator_dev=N)                   : 1\nNum target dev (--num_target_dev=N)                         : 1\nStart block size (--start_block_size=N)                     : 65536\nMax block size (--max_block_size=N)                         : 16777216\nStart batch size (--start_batch_size=N)                     : 8\nMax batch size (--max_batch_size=N)                         : 8\nBatch repeat (--batch_repeat=N)                             : 1\nNum iter (--num_iter=N)                                     : 1008\nWarmup iter (--warmup_iter=N)                               : 112\nLarge block iter factor (--large_blk_iter_ftr=N)            : 16\nNum threads (--num_threads=N)                               : 1\nUse Device API (--use_device_api=[0,1])                     : 0\n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n\nBlock Size (B)      Batch Size     B/W (GB/Sec)   Avg Lat. (us)  Avg Prep (us)  P99 Prep (us)  Avg Post (us)  P99 Post (us)  Avg Tx (us)    P99 Tx (us)    \n----------------------------------------------------------------------------------------------------------------------------------------------------------------\n65536               8              5.967843       11.0           2.2            3.0            49.3           72.0           301.1          686.0          \n131072              8              7.083786       18.5           2.2            6.0            49.5           56.0           541.4          704.0          \n262144              8              6.865190       38.2           1.2            2.0            46.9           56.0           1172.9         1275.0         \n524288              8              6.939459       75.6           1.0            2.0            46.8           52.0           2367.0         7263.0         \n1048576             8              6.969298       150.5          0.8            2.0            45.5           52.0           4761.7         9759.0         \n2097152             8              6.906144       303.7          0.8            1.0            47.8           59.0           9441.0         14200.0        \n4194304             8              6.917534       606.3          0.5            1.0            46.7           50.0           18904.1        23737.0        \n8388608             8              6.975927       1202.5         1.2            2.0            46.3           54.0           37535.2        42483.0        \n16777216            8              6.998775       2397.2         1.2            2.0            45.7           50.0           74871.3        80334.0        \ngpu_link_after=P0, 4, 4\n"
+ },
+ "report": "## File transfers with NIXL\n\n`nixlbench`, NIXL `781ea97`, between GPU memory and one file, 8 blocks in a request and 4 requests in flight. MiB/s.\n\n| Block size | OPENDS read | GDS read | OPENDS write | GDS write |\n|---|---|---|---|---|\n| 64 KiB | 3801 | 2365 | 5691 | 5665 |\n| 128 KiB | 7121 | 3881 | 6756 | 6803 |\n| 256 KiB | 7126 | 5589 | 6547 | 6575 |\n| 512 KiB | 7118 | 7099 | 6618 | 6627 |\n| 1 MiB | 7119 | 7081 | 6646 | 6665 |\n| 2 MiB | 6580 | 6571 | 6586 | 6594 |\n| 4 MiB | 6735 | 6169 | 6597 | 6579 |\n| 8 MiB | 6836 | 6301 | 6653 | 6592 |\n| 16 MiB | 6921 | 6824 | 6675 | 6664 |\n"
+}
